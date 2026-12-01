@@ -52,6 +52,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
   const [costFilter, setCostFilter] = useState<'all' | 'fixed' | 'variable'>('all');
   const [viewSearchQuery, setViewSearchQuery] = useState('');
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+  const [showSalesDetail, setShowSalesDetail] = useState(false);
 
   const formatNumber = (num: number) => num.toLocaleString('ko-KR');
   const parseNumber = (str: string) => parseInt(str.toString().replace(/,/g, '') || '0', 10);
@@ -340,7 +341,23 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
     return ledgerList.filter((e) => e.date.startsWith(selectedMonth));
   }, [ledgerList, selectedMonth]);
 
-  // [우측] 본점 토탈 요약 수치 계산 (집 지출 제외, 매장 지출·매장 수입·기타부수입·매입제외 실지출·고정/변동)
+  // [우측] 월별 순수 매장 매출 합계 집계 (부수입 제외, scope === 'income'만 별도 집계)
+  const monthlySalesList = useMemo(() => {
+    const map: Record<string, { month: string; total: number; count: number }> = {};
+    ledgerList.forEach((item) => {
+      if (item.scope !== 'income') return;
+      if (!item.date || item.date.length < 7) return;
+      const month = item.date.slice(0, 7);
+      if (!map[month]) {
+        map[month] = { month, total: 0, count: 0 };
+      }
+      map[month].total += Number(item.amount) || 0;
+      map[month].count += 1;
+    });
+    return Object.values(map).sort((a, b) => b.month.localeCompare(a.month));
+  }, [ledgerList]);
+
+  // [우측] 본점 토탈 요약 수치 계산 (집 지출 제외, 매장 지출·매장 매출·기타부수입·매입제외 실지출·고정/변동)
   const summary = useMemo(() => {
     let storeTotal = 0;
     let storeFixed = 0;
@@ -348,6 +365,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
     let purchaseTotal = 0;
     let storeIncomeTotal = 0;
     let sideIncomeTotal = 0;
+    const storeSalesItems: LedgerEntry[] = [];
     const sideIncomeItems: LedgerEntry[] = [];
 
     monthFilteredEntries.forEach((item) => {
@@ -357,6 +375,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
 
       if (item.scope === 'income') {
         storeIncomeTotal += amt;
+        storeSalesItems.push(item);
       } else if (item.scope === 'side_income') {
         sideIncomeTotal += amt;
         sideIncomeItems.push(item);
@@ -382,6 +401,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
       storeVariable,
       purchaseTotal,
       storeIncomeTotal,
+      storeSalesItems: storeSalesItems.sort((a, b) => b.date.localeCompare(a.date)),
       sideIncomeTotal,
       sideIncomeItems: sideIncomeItems.sort((a, b) => b.date.localeCompare(a.date)),
       incomeTotal,
@@ -498,7 +518,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
             </h2>
           </div>
           <p className="text-xs text-slate-300 mt-1 break-keep">
-            기존 매장·집 장부와 완전히 분리된 <strong className="text-amber-300">본점 전용 지출·수입 장부</strong>입니다. 왼쪽에서 입력하면 오른쪽 항목별 장부 현황에 실시간으로 즉시 반영됩니다.
+            기존 매장·집 장부와 완전히 분리된 <strong className="text-amber-300">본점 전용 지출·매출 장부</strong>입니다. 왼쪽에서 입력하면 오른쪽 항목별 장부 현황에 실시간으로 즉시 반영됩니다.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0 text-xs font-bold bg-white/10 px-3.5 py-2 rounded-xl border border-white/15">
@@ -516,7 +536,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base sm:text-lg font-extrabold text-gray-900 flex items-center gap-2 tracking-tight">
                 <span className="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0" />
-                <span>{editingLgId ? '본점 장부 내역 수정' : '일일 지출·수입 기록'}</span>
+                <span>{editingLgId ? '본점 장부 내역 수정' : '일일 지출·매출 기록'}</span>
               </h3>
               {editingLgId && (
                 <button
@@ -530,7 +550,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
             </div>
 
             <form onSubmit={handleAddOrUpdateLedger} className="space-y-4">
-              {/* 1열: 구분 (매장 지출 / 매장 수입 / 기타·부수입 — 집 지출 제외) & 고정/변동 체크 */}
+              {/* 1열: 구분 (매장 지출 / 매장 매출 / 기타·부수입 — 집 지출 제외) & 고정/변동 체크 */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-7">
                   <label className="block text-xs font-medium text-gray-600 mb-1.5">
@@ -557,7 +577,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                           : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
                       }`}
                     >
-                      <span>매장 수입</span>
+                      <span>매장 매출</span>
                     </button>
                     <button
                       type="button"
@@ -630,13 +650,13 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
 
                 <div className="sm:col-span-5">
                   <label className="block text-xs font-medium text-gray-600 mb-1">
-                    적요 (어디에 썼는지 / 무슨 수입인지)
+                    적요 (어디에 썼는지 / 무슨 매출·수입인지)
                   </label>
                   <input
                     type="text"
                     value={lgDescription}
                     onChange={(e) => setLgDescription(e.target.value)}
-                    placeholder="예: 매입대금 두올, 보험보상금, 전기요금"
+                    placeholder="예: 매입대금 두올, 일일 매출, 전기요금"
                     className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-xl text-base sm:text-sm font-normal text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none"
                   />
                 </div>
@@ -650,12 +670,14 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                   </span>
                   {(() => {
                     const meta = getLedgerCategoryMeta(previewClassifiedCategory);
+                    const displayName =
+                      meta.name === '매장수입·매출' ? '매장매출' : meta.name;
                     return (
                       <span
                         className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border whitespace-nowrap ${meta.badgeClass}`}
                       >
                         <span className={`w-1.5 h-1.5 rounded-full ${meta.barClass}`} />
-                        <span>{meta.name}</span>
+                        <span>{displayName}</span>
                       </span>
                     );
                   })()}
@@ -724,7 +746,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                 {[
                   { key: 'all', label: '전체' },
                   { key: 'store', label: '매장' },
-                  { key: 'income', label: '매장수입' },
+                  { key: 'income', label: '매장매출' },
                   { key: 'side_income', label: '부수입' },
                 ].map((tab) => (
                   <button
@@ -801,7 +823,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                         <>
                           <span className="text-gray-300">|</span>
                           <span className="text-gray-600 whitespace-nowrap">
-                            수입:{' '}
+                            매출·수입:{' '}
                             <strong className="font-bold text-emerald-600">
                               +{formatNumber(filteredIncomeSum)}원
                             </strong>
@@ -893,7 +915,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                                   )}
                                   {dayIncomeSum > 0 && (
                                     <span className="text-emerald-700">
-                                      수입{' '}
+                                      매출·수입{' '}
                                       <strong className="font-bold">
                                         +{formatNumber(dayIncomeSum)}원
                                       </strong>
@@ -934,7 +956,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                                     ? '매장'
                                     : item.scope === 'side_income'
                                     ? '부수입'
-                                    : '매장수입'}
+                                    : '매장매출'}
                                 </span>
                                 {item.scope !== 'income' && item.scope !== 'side_income' && (
                                   <span
@@ -953,7 +975,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                                   <span
                                     className={`w-1.5 h-1.5 rounded-full ${catMeta.barClass}`}
                                   />
-                                  {catMeta.name}
+                                  {catMeta.name === '매장수입·매출' ? '매장매출' : catMeta.name}
                                 </span>
                                 <span className="text-xs sm:text-sm font-normal text-gray-800 truncate min-w-0">
                                   {item.description}
@@ -1080,7 +1102,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
 
         {/* ==================== [오른쪽 50%] 장부 보기 화면 (요약 대시보드 + 항목별 집계) ==================== */}
         <div className="space-y-5 min-w-0">
-          {/* 1. 본점 지출 · 수입 토탈 요약 대시보드 */}
+          {/* 1. 본점 지출 · 매출 토탈 요약 대시보드 */}
           <section className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-2 border-b border-gray-100 pb-3">
               <div>
@@ -1099,7 +1121,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                   </select>
                 </div>
                 <h2 className="text-base sm:text-xl font-bold text-gray-900 mt-1.5 break-keep tracking-tight">
-                  본점 지출 · 수입 토탈 현황
+                  본점 지출 · 매출 토탈 현황
                 </h2>
               </div>
               <div className="text-right ml-auto">
@@ -1109,6 +1131,148 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                   <span className="text-xs font-normal text-gray-400 ml-1">원</span>
                 </div>
               </div>
+            </div>
+
+            {/* ★ 핵심 지표 0: 매장 매출 전용 별도 표기 & 월별 매출 합계 카드 */}
+            <div className="bg-gradient-to-r from-emerald-50 via-teal-50/70 to-sky-50/70 border border-emerald-200 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-2xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs sm:text-sm font-extrabold text-emerald-900 break-keep">
+                      💰{' '}
+                      {selectedMonth === 'all'
+                        ? '매장 매출 합계 (전체 누적)'
+                        : `${selectedMonth.split('-')[0]}년 ${Number(
+                            selectedMonth.split('-')[1]
+                          )}월 매장 매출 합계`}
+                    </span>
+                    <span className="text-[11px] font-bold bg-white/90 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full tabular-nums whitespace-nowrap">
+                      {summary.storeSalesItems.length}건
+                    </span>
+                  </div>
+                  <p className="text-[11px] sm:text-xs font-normal text-emerald-800/80 mt-0.5 break-keep">
+                    기타·부수입을 제외한 순수 매장 매출 합계만 별도로 집계됩니다
+                  </p>
+                </div>
+                <div className="text-right sm:shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1">
+                  <div className="text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums tracking-tight whitespace-nowrap">
+                    {formatNumber(summary.storeIncomeTotal)}
+                    <span className="text-sm font-semibold text-emerald-600 ml-1">원</span>
+                  </div>
+                  {summary.storeSalesItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowSalesDetail((prev) => !prev)}
+                      className="text-[11px] font-bold text-emerald-700 hover:text-emerald-900 bg-white/80 hover:bg-white border border-emerald-200 px-2 py-0.5 rounded-md transition-colors whitespace-nowrap"
+                    >
+                      {showSalesDetail ? '매출 내역 접기 ▲' : '매출 내역 보기 ▼'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 월별 매장 매출 합계 목록 (부수입 제외, 월별 한눈에 비교 + 클릭 시 해당 월 선택) */}
+              <div className="pt-2.5 border-t border-emerald-200/70">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[11px] font-bold text-emerald-900">
+                    📅 월별 매장 매출 합계
+                  </span>
+                  {selectedMonth !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMonth('all')}
+                      className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                    >
+                      전체 기간 보기
+                    </button>
+                  )}
+                </div>
+                {monthlySalesList.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {monthlySalesList.map((m) => {
+                      const isActive = selectedMonth === m.month;
+                      return (
+                        <button
+                          key={m.month}
+                          type="button"
+                          onClick={() =>
+                            setSelectedMonth(isActive ? 'all' : m.month)
+                          }
+                          className={`text-left px-3 py-2 rounded-xl border transition-all ${
+                            isActive
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              : 'bg-white/90 hover:bg-white text-gray-800 border-emerald-200/80'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 text-[11px]">
+                            <span
+                              className={`font-bold ${
+                                isActive ? 'text-emerald-50' : 'text-gray-500'
+                              }`}
+                            >
+                              {m.month.split('-')[0]}년 {Number(m.month.split('-')[1])}월
+                            </span>
+                            <span
+                              className={`text-[10px] font-semibold ${
+                                isActive ? 'text-emerald-100' : 'text-gray-400'
+                              }`}
+                            >
+                              {m.count}건
+                            </span>
+                          </div>
+                          <div
+                            className={`text-sm font-extrabold tabular-nums mt-0.5 truncate ${
+                              isActive ? 'text-white' : 'text-emerald-700'
+                            }`}
+                          >
+                            {formatNumber(m.total)}원
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-emerald-700/70 bg-white/70 border border-dashed border-emerald-200 rounded-xl px-3 py-2">
+                    아직 등록된 매장 매출 내역이 없습니다. 왼쪽에서 [매장 매출]을 선택해 입력해보세요.
+                  </div>
+                )}
+              </div>
+
+              {/* 클릭 시 펼쳐지는 해당 기간 매장 매출 상세 내역 */}
+              {showSalesDetail && summary.storeSalesItems.length > 0 && (
+                <div className="pt-2 border-t border-emerald-200/70 divide-y divide-emerald-100 bg-white/85 rounded-xl border border-emerald-100 overflow-hidden">
+                  {summary.storeSalesItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className="tabular-nums text-gray-400 text-[11px] shrink-0 whitespace-nowrap">
+                          {item.date}
+                        </span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0 whitespace-nowrap">
+                          매장매출
+                        </span>
+                        <span className="text-gray-800 truncate min-w-0">
+                          {item.description}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="tabular-nums font-bold text-emerald-700 whitespace-nowrap">
+                          +{formatNumber(item.amount)}원
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleEditLedger(item)}
+                          className="text-[11px] font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded whitespace-nowrap"
+                        >
+                          수정
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* ★ 핵심 지표 1: 매입대금을 제외한 순수 실지출 합계 강조 박스 */}
@@ -1139,7 +1303,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
               </div>
             </div>
 
-            {/* ★ 핵심 지표 2: 총 수입(매장 수입 + 기타·부수입) 대비 지출 차감 후 남은 금액 */}
+            {/* ★ 핵심 지표 2: 총 매출·부수입 대비 지출 차감 후 남은 금액 */}
             <div
               className={`rounded-2xl p-3.5 sm:p-4 border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs ${
                 summary.netBalance >= 0
@@ -1154,7 +1318,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                       summary.netBalance >= 0 ? 'text-emerald-900' : 'text-red-900'
                     }`}
                   >
-                    총 수입(매출·부수입) 차감 후 잔액 (수입 − 총지출)
+                    총 매출·부수입 차감 후 잔액 (매출·수입 − 총지출)
                   </span>
                   {summary.incomeTotal > 0 && (
                     <span className="text-[11px] font-semibold bg-white/90 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full tabular-nums whitespace-nowrap">
@@ -1164,7 +1328,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                 </div>
                 <div className="flex items-center gap-2 text-xs sm:text-[13px] text-gray-700 flex-wrap">
                   <span className="whitespace-nowrap">
-                    매장 수입{' '}
+                    매장 매출{' '}
                     <strong className="font-bold text-emerald-700 tabular-nums">
                       {formatNumber(summary.storeIncomeTotal)}원
                     </strong>
