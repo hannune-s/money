@@ -15,6 +15,7 @@ import {
 import { UNPAID_STORAGE_DATE } from '@/lib/unpaid';
 import UnpaidManagerSection from '@/components/UnpaidManagerSection';
 import HqLedgerSection from '@/components/HqLedgerSection';
+import HqSalesSection, { HQ_SALES_STORAGE_DATE } from '@/components/HqSalesSection';
 import DailyDiarySection, { DIARY_STORAGE_DATE } from '@/components/DailyDiarySection';
 
 interface AlbaRecord {
@@ -132,11 +133,12 @@ export default function FinancesAdminPage() {
   const [checkingLoginPin, setCheckingLoginPin] = useState(false);
 
   // 네비게이션 및 메뉴 상태
-  type AdminMenuType = 'finance' | 'alba' | 'bookmark' | 'event' | 'ledger' | 'hq_ledger' | 'unpaid' | 'diary' | 'password';
+  type AdminMenuType = 'finance' | 'alba' | 'bookmark' | 'event' | 'ledger' | 'hq_ledger' | 'hq_sales' | 'unpaid' | 'diary' | 'password';
   const [activeMenu, setActiveMenu] = useState<AdminMenuType>('finance');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [unpaidVendorCount, setUnpaidVendorCount] = useState(0);
   const [hqLedgerCount, setHqLedgerCount] = useState(0);
+  const [hqSalesCount, setHqSalesCount] = useState(0);
   const [diaryEntryCount, setDiaryEntryCount] = useState(0);
 
   const selectMenu = (menu: AdminMenuType) => {
@@ -304,6 +306,7 @@ export default function FinancesAdminPage() {
       if (
         menuParam === 'ledger' ||
         menuParam === 'hq_ledger' ||
+        menuParam === 'hq_sales' ||
         menuParam === 'unpaid' ||
         menuParam === 'diary' ||
         menuParam === 'event' ||
@@ -372,6 +375,35 @@ export default function FinancesAdminPage() {
     }
   };
 
+  const loadHqSalesCount = async () => {
+    try {
+      const localSales = localStorage.getItem('money_hq_sales_data');
+      if (localSales) {
+        const parsed = JSON.parse(localSales);
+        if (parsed && Array.isArray(parsed.dailyLogs)) {
+          setHqSalesCount(parsed.dailyLogs.length);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      const { data } = await supabase
+        .from('money_finances')
+        .select('memo')
+        .eq('target_date', HQ_SALES_STORAGE_DATE)
+        .maybeSingle();
+      if (data?.memo) {
+        const parsed = JSON.parse(data.memo);
+        if (parsed && Array.isArray(parsed.dailyLogs)) {
+          setHqSalesCount(parsed.dailyLogs.length);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const loadDiaryCount = async () => {
     try {
       const localDiary = localStorage.getItem('money_daily_diary_entries');
@@ -426,6 +458,7 @@ export default function FinancesAdminPage() {
     loadPinnedMemo();
     loadUnpaidVendorCount();
     loadHqLedgerCount();
+    loadHqSalesCount();
     loadDiaryCount();
   }, []);
 
@@ -1605,7 +1638,9 @@ export default function FinancesAdminPage() {
       >
         <div
           className={`${
-            activeMenu === 'hq_ledger' ? 'max-w-[1480px]' : 'max-w-4xl'
+            activeMenu === 'hq_ledger' || activeMenu === 'hq_sales'
+              ? 'max-w-[1480px]'
+              : 'max-w-4xl'
           } mx-auto px-3 sm:px-4 h-14 sm:h-16 flex justify-between items-center gap-2`}
         >
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -1631,6 +1666,8 @@ export default function FinancesAdminPage() {
                 ? '지출장부 입력 (매장·집)'
                 : activeMenu === 'hq_ledger'
                 ? '본점지출관리'
+                : activeMenu === 'hq_sales'
+                ? '본점판매관리'
                 : activeMenu === 'unpaid'
                 ? '미납금 · 외상 잔금 관리'
                 : activeMenu === 'diary'
@@ -1739,6 +1776,20 @@ export default function FinancesAdminPage() {
           </button>
 
           <button
+            onClick={() => selectMenu('hq_sales')}
+            className={`w-full flex items-center justify-between px-4 py-3 rounded-xl font-bold text-sm transition-colors text-left whitespace-nowrap ${
+              activeMenu === 'hq_sales'
+                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                : 'text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            <span>본점판매관리</span>
+            <span className="text-xs font-extrabold shrink-0">
+              {hqSalesCount}
+            </span>
+          </button>
+
+          <button
             onClick={() => selectMenu('unpaid')}
             className={`w-full flex items-center justify-between px-4 py-3 rounded-xl font-bold text-sm transition-colors text-left whitespace-nowrap ${
               activeMenu === 'unpaid'
@@ -1841,7 +1892,9 @@ export default function FinancesAdminPage() {
       {/* 본문 영역 */}
       <div
         className={`${
-          activeMenu === 'hq_ledger' ? 'max-w-[1480px]' : 'max-w-4xl'
+          activeMenu === 'hq_ledger' || activeMenu === 'hq_sales'
+            ? 'max-w-[1480px]'
+            : 'max-w-4xl'
         } mx-auto px-3 sm:px-4 pt-4 sm:pt-6 pb-16`}
       >
         {activeMenu === 'finance' ? (
@@ -4077,6 +4130,9 @@ export default function FinancesAdminPage() {
         ) : activeMenu === 'hq_ledger' ? (
           /* ==================== [메뉴 2-4-2] 본점지출관리 (좌측 입력 · 우측 장부 보기 50:50 통합) ==================== */
           <HqLedgerSection onEntryCountChange={setHqLedgerCount} />
+        ) : activeMenu === 'hq_sales' ? (
+          /* ==================== [메뉴 2-4-3] 본점판매관리 (좌측 판매·폐기 체크 · 우측 사골 끓임 수율·이익 계산기) ==================== */
+          <HqSalesSection onCountChange={setHqSalesCount} />
         ) : activeMenu === 'unpaid' ? (
           /* ==================== [메뉴 2-5] 미납금 · 외상 잔금 관리 ==================== */
           <UnpaidManagerSection onVendorCountChange={setUnpaidVendorCount} />
