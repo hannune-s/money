@@ -103,6 +103,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   const [saleMemo, setSaleMemo] = useState('');
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
 
+  // [상단] 종합 현황판 기간 필터 (전체 누적 또는 월별)
+  const [overviewMonth, setOverviewMonth] = useState<string>('all');
+
   // [좌측] 판매 현황 필터
   const [selectedSalesMonth, setSelectedSalesMonth] = useState<string>('all');
   const [filterLogDate, setFilterLogDate] = useState<string>('');
@@ -618,6 +621,147 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     };
   }, [filteredBrewBatches]);
 
+  const availableAllMonths = useMemo(() => {
+    const set = new Set<string>();
+    dailyLogs.forEach((l) => {
+      if (l.date && l.date.length >= 7) set.add(l.date.slice(0, 7));
+    });
+    brewBatches.forEach((b) => {
+      if (b.date && b.date.length >= 7) set.add(b.date.slice(0, 7));
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [dailyLogs, brewBatches]);
+
+  // [상단 종합 현황판] 기간(전체/월별) 기준 생산·원가·판매(총매출)·폐기(폐기금액)·실제 순수익 통합 집계
+  const overviewSummary = useMemo(() => {
+    const targetLogs =
+      overviewMonth === 'all'
+        ? dailyLogs
+        : dailyLogs.filter((l) => l.date.startsWith(overviewMonth));
+    const targetBatches =
+      overviewMonth === 'all'
+        ? brewBatches
+        : brewBatches.filter((b) => b.date.startsWith(overviewMonth));
+
+    const perMenu: Record<
+      string,
+      {
+        menuId: string;
+        menuName: string;
+        unitPrice: number;
+        producedQty: number;
+        soldQty: number;
+        wasteQty: number;
+        salesRevenue: number;
+        wasteLoss: number;
+      }
+    > = {};
+
+    menus.forEach((m) => {
+      perMenu[m.id] = {
+        menuId: m.id,
+        menuName: m.name,
+        unitPrice: m.price,
+        producedQty: 0,
+        soldQty: 0,
+        wasteQty: 0,
+        salesRevenue: 0,
+        wasteLoss: 0,
+      };
+    });
+
+    let totalProducedPacks = 0;
+    let totalBoneKg = 0;
+    let totalBrewCost = 0;
+    let totalBrewExpectedRevenue = 0;
+
+    targetBatches.forEach((b) => {
+      totalProducedPacks += Number(b.totalPacks) || 0;
+      totalBoneKg += Number(b.boneWeightKg) || 0;
+      totalBrewCost += Number(b.totalCost) || 0;
+      totalBrewExpectedRevenue += Number(b.totalRevenue) || 0;
+      (b.items || []).forEach((it) => {
+        const qty = Number(it.qty) || 0;
+        if (!perMenu[it.menuId]) {
+          perMenu[it.menuId] = {
+            menuId: it.menuId,
+            menuName: it.menuName,
+            unitPrice: Number(it.unitPrice) || 0,
+            producedQty: 0,
+            soldQty: 0,
+            wasteQty: 0,
+            salesRevenue: 0,
+            wasteLoss: 0,
+          };
+        }
+        perMenu[it.menuId].producedQty += qty;
+      });
+    });
+
+    let totalSoldPacks = 0;
+    let totalWastePacks = 0;
+    let totalSalesRevenue = 0;
+    let totalWasteLoss = 0;
+
+    targetLogs.forEach((log) => {
+      (log.items || []).forEach((it) => {
+        const sq = Number(it.soldQty) || 0;
+        const wq = Number(it.wasteQty) || 0;
+        const price = Number(it.unitPrice) || 0;
+        if (!perMenu[it.menuId]) {
+          perMenu[it.menuId] = {
+            menuId: it.menuId,
+            menuName: it.menuName,
+            unitPrice: price,
+            producedQty: 0,
+            soldQty: 0,
+            wasteQty: 0,
+            salesRevenue: 0,
+            wasteLoss: 0,
+          };
+        }
+        perMenu[it.menuId].soldQty += sq;
+        perMenu[it.menuId].wasteQty += wq;
+        perMenu[it.menuId].salesRevenue += sq * price;
+        perMenu[it.menuId].wasteLoss += wq * price;
+
+        totalSoldPacks += sq;
+        totalWastePacks += wq;
+        totalSalesRevenue += sq * price;
+        totalWasteLoss += wq * price;
+      });
+    });
+
+    const actualNetProfit = totalSalesRevenue - totalBrewCost;
+    const actualProfitRate =
+      totalSalesRevenue > 0 ? Math.round((actualNetProfit / totalSalesRevenue) * 100) : 0;
+    const remainingPacks = totalProducedPacks - totalSoldPacks - totalWastePacks;
+    const wasteRate =
+      totalSoldPacks + totalWastePacks > 0
+        ? Math.round((totalWastePacks / (totalSoldPacks + totalWastePacks)) * 100)
+        : 0;
+    const avgCostPerPack =
+      totalProducedPacks > 0 ? Math.round(totalBrewCost / totalProducedPacks) : 0;
+
+    return {
+      batchCount: targetBatches.length,
+      totalProducedPacks,
+      totalBoneKg: Number(totalBoneKg.toFixed(1)),
+      totalBrewCost,
+      totalBrewExpectedRevenue,
+      totalSoldPacks,
+      totalWastePacks,
+      totalSalesRevenue,
+      totalWasteLoss,
+      actualNetProfit,
+      actualProfitRate,
+      remainingPacks,
+      wasteRate,
+      avgCostPerPack,
+      menuBreakdown: Object.values(perMenu),
+    };
+  }, [overviewMonth, dailyLogs, brewBatches, menus]);
+
   return (
     <div className="space-y-5">
       {/* ==================== 상단 안내 배너 & 메뉴 관리 바 ==================== */}
@@ -788,6 +932,204 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
           </div>
         )}
       </div>
+
+      {/* ==================== 상단 종합 성적표 대시보드 (생산 · 총매출 · 폐기금액 · 실제 순수익 한눈에 보기) ==================== */}
+      <section className="bg-white rounded-2xl shadow-sm border-2 border-slate-200/90 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-gray-100">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm sm:text-base font-black text-gray-900 tracking-tight">
+                📊 곰탕 판매 · 폐기 · 수익 종합 현황
+              </span>
+              <span className="text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                {overviewMonth === 'all'
+                  ? '전체 누적 기준'
+                  : `${overviewMonth.split('-')[0]}년 ${Number(
+                      overviewMonth.split('-')[1]
+                    )}월 기준`}
+              </span>
+            </div>
+            <p className="text-[11px] sm:text-xs text-gray-500 mt-0.5 break-keep">
+              끓여서 나온 수량(원가)과 실제 판매 매출·폐기 금액을 합쳐 순수익을 한눈에 확인합니다
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <select
+              value={overviewMonth}
+              onChange={(e) => {
+                setOverviewMonth(e.target.value);
+                setSelectedSalesMonth(e.target.value);
+                setSelectedBrewMonth(e.target.value);
+              }}
+              className="bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl outline-none cursor-pointer shadow-2xs"
+            >
+              <option value="all">📅 전체 누적 보기</option>
+              {availableAllMonths.map((m) => (
+                <option key={m} value={m}>
+                  📅 {m.split('-')[0]}년 {Number(m.split('-')[1])}월 현황
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* 핵심 4대 지표 카드 */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* 1. 총 생산 & 원가 */}
+          <div className="rounded-2xl p-3.5 sm:p-4 bg-gradient-to-br from-amber-50 via-amber-50/60 to-white border border-amber-200 shadow-2xs">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-extrabold text-amber-900">🍲 총 생산 · 투입 원가</span>
+              <span className="text-[10.5px] font-bold bg-white text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full tabular-nums">
+                {overviewSummary.batchCount}회 끓임
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-xl sm:text-2xl font-black text-amber-900 tabular-nums">
+                {formatNumber(overviewSummary.totalProducedPacks)}
+                <span className="text-xs font-bold text-amber-700 ml-0.5">팩</span>
+              </span>
+              <span className="text-xs font-semibold text-amber-700/80 tabular-nums">
+                (사골 {overviewSummary.totalBoneKg}kg)
+              </span>
+            </div>
+            <div className="mt-1.5 text-xs font-bold text-amber-900/90 tabular-nums flex items-center justify-between gap-1 bg-white/80 px-2.5 py-1 rounded-lg border border-amber-100">
+              <span className="text-[11px] text-gray-500">총 원가</span>
+              <span>{formatNumber(overviewSummary.totalBrewCost)}원</span>
+            </div>
+          </div>
+
+          {/* 2. 총 판매 & 총 매출 */}
+          <div className="rounded-2xl p-3.5 sm:p-4 bg-gradient-to-br from-blue-50 via-sky-50/60 to-white border border-blue-200 shadow-2xs">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-extrabold text-blue-900">💰 총 판매 · 총 매출</span>
+              <span className="text-[10.5px] font-bold bg-white text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full tabular-nums">
+                {formatNumber(overviewSummary.totalSoldPacks)}팩 판매
+              </span>
+            </div>
+            <div className="mt-2 text-xl sm:text-2xl font-black text-blue-700 tabular-nums tracking-tight whitespace-nowrap">
+              {formatNumber(overviewSummary.totalSalesRevenue)}
+              <span className="text-xs sm:text-sm font-bold text-blue-600 ml-0.5">원</span>
+            </div>
+            <div className="mt-1.5 text-xs font-bold text-blue-900/80 tabular-nums flex items-center justify-between gap-1 bg-white/80 px-2.5 py-1 rounded-lg border border-blue-100">
+              <span className="text-[11px] text-gray-500">추정 남은 재고</span>
+              <span>{formatNumber(overviewSummary.remainingPacks)}팩</span>
+            </div>
+          </div>
+
+          {/* 3. 총 폐기 & 폐기 금액 */}
+          <div className="rounded-2xl p-3.5 sm:p-4 bg-gradient-to-br from-rose-50 via-red-50/50 to-white border border-rose-200 shadow-2xs">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-extrabold text-rose-900">🗑️ 총 폐기 · 폐기 금액</span>
+              <span className="text-[10.5px] font-bold bg-white text-rose-600 border border-rose-200 px-2 py-0.5 rounded-full tabular-nums">
+                {formatNumber(overviewSummary.totalWastePacks)}팩 폐기
+              </span>
+            </div>
+            <div className="mt-2 text-xl sm:text-2xl font-black text-rose-600 tabular-nums tracking-tight whitespace-nowrap">
+              {overviewSummary.totalWasteLoss > 0 ? '-' : ''}
+              {formatNumber(overviewSummary.totalWasteLoss)}
+              <span className="text-xs sm:text-sm font-bold text-rose-500 ml-0.5">원</span>
+            </div>
+            <div className="mt-1.5 text-xs font-bold text-rose-800/80 tabular-nums flex items-center justify-between gap-1 bg-white/80 px-2.5 py-1 rounded-lg border border-rose-100">
+              <span className="text-[11px] text-gray-500">폐기 비중</span>
+              <span>{overviewSummary.wasteRate}%</span>
+            </div>
+          </div>
+
+          {/* 4. 실제 순수익 (총 매출 - 투입 원가) */}
+          <div
+            className={`rounded-2xl p-3.5 sm:p-4 border-2 shadow-2xs ${
+              overviewSummary.actualNetProfit >= 0
+                ? 'bg-gradient-to-br from-emerald-50 via-teal-50/70 to-white border-emerald-300'
+                : 'bg-gradient-to-br from-red-50 via-rose-50 to-white border-red-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span
+                className={`text-xs font-extrabold ${
+                  overviewSummary.actualNetProfit >= 0
+                    ? 'text-emerald-950'
+                    : 'text-red-950'
+                }`}
+              >
+                ✨ 실제 수익 (매출−원가)
+              </span>
+              <span
+                className={`text-[10.5px] font-extrabold bg-white px-2 py-0.5 rounded-full border tabular-nums ${
+                  overviewSummary.actualNetProfit >= 0
+                    ? 'text-emerald-700 border-emerald-200'
+                    : 'text-red-600 border-red-200'
+                }`}
+              >
+                수익률 {overviewSummary.actualProfitRate}%
+              </span>
+            </div>
+            <div
+              className={`mt-2 text-xl sm:text-2xl font-black tabular-nums tracking-tight whitespace-nowrap ${
+                overviewSummary.actualNetProfit >= 0
+                  ? 'text-emerald-600'
+                  : 'text-red-600'
+              }`}
+            >
+              {overviewSummary.actualNetProfit > 0 ? '+' : ''}
+              {formatNumber(overviewSummary.actualNetProfit)}
+              <span className="text-xs sm:text-sm font-bold ml-0.5">원</span>
+            </div>
+            <div className="mt-1.5 text-[11px] font-semibold text-gray-600 tabular-nums flex items-center justify-between gap-1 bg-white/85 px-2.5 py-1 rounded-lg border border-black/5">
+              <span>팩당 평균 원가</span>
+              <strong className="text-gray-900">
+                {formatNumber(overviewSummary.avgCostPerPack)}원
+              </strong>
+            </div>
+          </div>
+        </div>
+
+        {/* 메뉴별 수량 · 매출 · 폐기 한눈에 비교 스트립 */}
+        <div className="pt-2 border-t border-gray-100">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {overviewSummary.menuBreakdown.map((m) => {
+              const remain = m.producedQty - m.soldQty - m.wasteQty;
+              return (
+                <div
+                  key={m.menuId}
+                  className="px-3.5 py-2.5 rounded-xl bg-gray-50/90 border border-gray-200/90 flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-xs sm:text-sm font-extrabold text-gray-900 truncate">
+                        {m.menuName}
+                      </span>
+                      <span className="text-[11px] font-semibold text-gray-400 tabular-nums shrink-0">
+                        ({formatNumber(m.unitPrice)}원)
+                      </span>
+                    </div>
+                    <span className="text-xs sm:text-sm font-extrabold text-blue-700 tabular-nums shrink-0">
+                      매출 {formatNumber(m.salesRevenue)}원
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] font-semibold flex-wrap tabular-nums">
+                    <span className="text-amber-800 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-md">
+                      생산 {formatNumber(m.producedQty)}팩
+                    </span>
+                    <span className="text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md">
+                      판매 {formatNumber(m.soldQty)}팩
+                    </span>
+                    <span className="text-rose-700 bg-rose-50 border border-rose-200/80 px-2 py-0.5 rounded-md">
+                      폐기 {formatNumber(m.wasteQty)}팩
+                      {m.wasteLoss > 0 ? ` (${formatNumber(m.wasteLoss)}원)` : ''}
+                    </span>
+                    {m.producedQty > 0 && (
+                      <span className="text-gray-600 ml-auto">
+                        잔여 <strong className="text-gray-900">{formatNumber(remain)}팩</strong>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
       {/* ==================== 좌 / 우 50:50 분할 레이아웃 ==================== */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start">
