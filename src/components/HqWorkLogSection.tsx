@@ -27,7 +27,7 @@ interface HqWorkLogPayload {
 
 const DEFAULT_TAGS = [
   '🍲 곰탕 끓임',
-  '🥩 고기육수 끓임',
+  '🍖 고기육수 끓임',
   '👤 고객 체크',
   '🚶 거리·유동 패턴',
   '📦 소분·포장',
@@ -345,20 +345,17 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
   }, [entries, selectedMonth]);
 
   // 핵심 작업별 끓임 주기(패턴) 계산 함수
-  const computeTagPattern = (tagName: string) => {
+  const computeTagPattern = (tagKeyword: string) => {
     const todayStr = getKstDate();
+    const matchesTag = (tags?: string[]) =>
+      Array.isArray(tags) && tags.some((t) => t.includes(tagKeyword));
+
     // 전체 기록 기준으로 고유 날짜 추출 (최신순)
     const datesAll = Array.from(
-      new Set(
-        entries
-          .filter((e) => Array.isArray(e.tags) && e.tags.includes(tagName))
-          .map((e) => e.date)
-      )
+      new Set(entries.filter((e) => matchesTag(e.tags)).map((e) => e.date))
     ).sort((a, b) => b.localeCompare(a));
 
-    const monthCount = monthEntries.filter(
-      (e) => Array.isArray(e.tags) && e.tags.includes(tagName)
-    ).length;
+    const monthCount = monthEntries.filter((e) => matchesTag(e.tags)).length;
 
     const lastDate = datesAll[0] || '';
     const daysSinceLast = lastDate ? diffDays(lastDate, todayStr) : null;
@@ -381,9 +378,9 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
     };
   };
 
-  const gomtangPattern = useMemo(() => computeTagPattern('🍲 곰탕 끓임'), [entries, monthEntries]);
+  const gomtangPattern = useMemo(() => computeTagPattern('곰탕 끓임'), [entries, monthEntries]);
   const meatBrothPattern = useMemo(
-    () => computeTagPattern('🥩 고기육수 끓임'),
+    () => computeTagPattern('고기육수 끓임'),
     [entries, monthEntries]
   );
 
@@ -425,8 +422,13 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
   // 리스트 필터 적용
   const filteredEntries = useMemo(() => {
     return monthEntries.filter((e) => {
-      if (filterTag !== 'all' && !(Array.isArray(e.tags) && e.tags.includes(filterTag))) {
-        return false;
+      if (filterTag !== 'all') {
+        const tags = Array.isArray(e.tags) ? e.tags : [];
+        const matched =
+          filterTag === '🍖 고기육수 끓임'
+            ? tags.some((t) => t.includes('고기육수 끓임'))
+            : tags.includes(filterTag);
+        if (!matched) return false;
       }
       if (filterWeather && e.weather !== filterWeather) return false;
       if (filterTraffic && e.footTraffic !== filterTraffic) return false;
@@ -459,20 +461,10 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
   return (
     <div className="space-y-5">
       {/* ==================== 상단 헤더 배너 ==================== */}
-      <div className="bg-gradient-to-r from-teal-950 via-emerald-950 to-slate-900 rounded-2xl p-4 sm:p-5 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="bg-emerald-400/20 border border-emerald-300/40 text-emerald-200 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
-              본점 운영 · 패턴 일지
-            </span>
-            <h2 className="text-base sm:text-lg font-extrabold">
-              본점업무일지 (끓임 주기 · 손님 인원 · 거리 패턴 체크)
-            </h2>
-          </div>
-          <p className="text-xs text-emerald-100/80 mt-1 break-keep">
-            곰탕·고기육수 끓인 날, 다녀간/구매한 손님 수, 거리 유동인구와 간단 메모를 가볍게 남겨두면 운영 패턴이 한눈에 보입니다.
-          </p>
-        </div>
+      <div className="bg-gradient-to-r from-teal-950 via-emerald-950 to-slate-900 rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 text-white shadow-md flex items-center justify-between gap-3">
+        <h2 className="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">
+          본점업무일지
+        </h2>
 
         <select
           value={selectedMonth}
@@ -480,7 +472,7 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
           className="bg-white/15 hover:bg-white/20 text-white border border-white/25 text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl outline-none cursor-pointer shrink-0"
         >
           <option value="all" className="text-gray-900">
-            📅 전체 누적 보기 ({entries.length}건)
+            📅 전체 누적 ({entries.length}건)
           </option>
           {availableMonths.map((m) => (
             <option key={m} value={m} className="text-gray-900">
@@ -490,133 +482,127 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
         </select>
       </div>
 
-      {/* ==================== 1. 패턴 한눈에 보기 요약 4칸 ==================== */}
+      {/* ==================== 1. 핵심 요약 4칸 (제목 + 핵심 숫자만 심플하게) ==================== */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {/* 곰탕 끓임 패턴 */}
+        {/* 곰탕 끓임 */}
         <button
           type="button"
           onClick={() =>
             setFilterTag(filterTag === '🍲 곰탕 끓임' ? 'all' : '🍲 곰탕 끓임')
           }
-          className={`text-left rounded-2xl p-3.5 sm:p-4 border-2 transition-all shadow-2xs ${
+          className={`text-left rounded-2xl p-4 border-2 transition-all shadow-2xs flex flex-col justify-between min-h-[96px] ${
             filterTag === '🍲 곰탕 끓임'
               ? 'bg-amber-50 border-amber-500'
               : 'bg-white border-amber-200/80 hover:border-amber-400'
           }`}
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-xs font-extrabold text-amber-900">🍲 곰탕 끓임</span>
-            <span className="text-[10.5px] font-bold bg-amber-100/90 text-amber-900 px-2 py-0.5 rounded-full tabular-nums">
-              {gomtangPattern.monthCount}회
+            <span className="text-xs sm:text-sm font-extrabold text-amber-900 whitespace-nowrap">
+              🍲 곰탕 끓임
             </span>
-          </div>
-          <div className="mt-2 text-base sm:text-lg font-black text-gray-900 tabular-nums">
-            {gomtangPattern.lastDate ? (
-              <>
-                {gomtangPattern.lastDate.slice(5)}{' '}
-                <span className="text-xs font-extrabold text-amber-700">
-                  ({formatDaysAgo(gomtangPattern.daysSinceLast)})
-                </span>
-              </>
-            ) : (
-              <span className="text-sm font-semibold text-gray-400">아직 기록 없음</span>
+            {gomtangPattern.lastDate && (
+              <span className="text-[11px] font-bold text-amber-700 whitespace-nowrap tabular-nums">
+                {gomtangPattern.lastDate.slice(5)}
+              </span>
             )}
           </div>
-          <div className="mt-1 text-[11px] font-semibold text-gray-500 tabular-nums">
-            {gomtangPattern.avgGap !== null
-              ? `평균 ${gomtangPattern.avgGap}일 간격 끓임`
-              : '2회 이상 기록 시 평균 주기 계산'}
+          <div className="mt-2 flex items-baseline gap-2 tabular-nums">
+            <span className="text-2xl sm:text-3xl font-black text-gray-900 leading-none">
+              {gomtangPattern.monthCount}
+              <span className="text-sm sm:text-base font-extrabold text-gray-500 ml-0.5">회</span>
+            </span>
+            {gomtangPattern.avgGap !== null && (
+              <span className="text-[11px] font-bold text-amber-700 bg-amber-100/80 px-1.5 py-0.5 rounded-md whitespace-nowrap">
+                평균 {gomtangPattern.avgGap}일
+              </span>
+            )}
           </div>
         </button>
 
-        {/* 고기육수 끓임 패턴 */}
+        {/* 고기육수 끓임 */}
         <button
           type="button"
           onClick={() =>
             setFilterTag(
-              filterTag === '🥩 고기육수 끓임' ? 'all' : '🥩 고기육수 끓임'
+              filterTag === '🍖 고기육수 끓임' ? 'all' : '🍖 고기육수 끓임'
             )
           }
-          className={`text-left rounded-2xl p-3.5 sm:p-4 border-2 transition-all shadow-2xs ${
-            filterTag === '🥩 고기육수 끓임'
+          className={`text-left rounded-2xl p-4 border-2 transition-all shadow-2xs flex flex-col justify-between min-h-[96px] ${
+            filterTag === '🍖 고기육수 끓임'
               ? 'bg-rose-50 border-rose-500'
               : 'bg-white border-rose-200/80 hover:border-rose-400'
           }`}
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="text-xs font-extrabold text-rose-900">🥩 고기육수 끓임</span>
-            <span className="text-[10.5px] font-bold bg-rose-100/90 text-rose-800 px-2 py-0.5 rounded-full tabular-nums">
-              {meatBrothPattern.monthCount}회
+            <span className="text-xs sm:text-sm font-extrabold text-rose-900 whitespace-nowrap">
+              🍖 고기육수 끓임
             </span>
-          </div>
-          <div className="mt-2 text-base sm:text-lg font-black text-gray-900 tabular-nums">
-            {meatBrothPattern.lastDate ? (
-              <>
-                {meatBrothPattern.lastDate.slice(5)}{' '}
-                <span className="text-xs font-extrabold text-rose-600">
-                  ({formatDaysAgo(meatBrothPattern.daysSinceLast)})
-                </span>
-              </>
-            ) : (
-              <span className="text-sm font-semibold text-gray-400">아직 기록 없음</span>
+            {meatBrothPattern.lastDate && (
+              <span className="text-[11px] font-bold text-rose-600 whitespace-nowrap tabular-nums">
+                {meatBrothPattern.lastDate.slice(5)}
+              </span>
             )}
           </div>
-          <div className="mt-1 text-[11px] font-semibold text-gray-500 tabular-nums">
-            {meatBrothPattern.avgGap !== null
-              ? `평균 ${meatBrothPattern.avgGap}일 간격 끓임`
-              : '2회 이상 기록 시 평균 주기 계산'}
+          <div className="mt-2 flex items-baseline gap-2 tabular-nums">
+            <span className="text-2xl sm:text-3xl font-black text-gray-900 leading-none">
+              {meatBrothPattern.monthCount}
+              <span className="text-sm sm:text-base font-extrabold text-gray-500 ml-0.5">회</span>
+            </span>
+            {meatBrothPattern.avgGap !== null && (
+              <span className="text-[11px] font-bold text-rose-700 bg-rose-100/80 px-1.5 py-0.5 rounded-md whitespace-nowrap">
+                평균 {meatBrothPattern.avgGap}일
+              </span>
+            )}
           </div>
         </button>
 
-        {/* 손님 방문 · 구매 전환 */}
-        <div className="rounded-2xl p-3.5 sm:p-4 bg-white border border-emerald-200 shadow-2xs">
+        {/* 손님 방문 · 구매 */}
+        <div className="rounded-2xl p-4 bg-white border-2 border-emerald-200/80 shadow-2xs flex flex-col justify-between min-h-[96px]">
           <div className="flex items-center justify-between gap-1">
-            <span className="text-xs font-extrabold text-emerald-900">👥 손님 방문 · 구매</span>
-            <span className="text-[10.5px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full tabular-nums">
-              구매율 {visitorAndTrafficStats.conversionRate}%
+            <span className="text-xs sm:text-sm font-extrabold text-emerald-900 whitespace-nowrap">
+              👥 손님 · 구매
+            </span>
+            <span className="text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full tabular-nums whitespace-nowrap shrink-0">
+              {visitorAndTrafficStats.conversionRate}%
             </span>
           </div>
-          <div className="mt-2 flex items-baseline gap-2 flex-wrap tabular-nums">
+          <div className="mt-2 flex items-baseline gap-2.5 tabular-nums whitespace-nowrap">
             <span className="text-xs font-bold text-gray-500">
               방문{' '}
-              <strong className="text-base sm:text-lg font-black text-gray-900">
+              <strong className="text-xl sm:text-2xl font-black text-gray-900">
                 {formatNumber(visitorAndTrafficStats.totalVisited)}
               </strong>
-              명
             </span>
-            <span className="text-gray-300">/</span>
+            <span className="text-gray-300 font-bold">/</span>
             <span className="text-xs font-bold text-emerald-700">
               구매{' '}
-              <strong className="text-base sm:text-lg font-black text-emerald-700">
+              <strong className="text-xl sm:text-2xl font-black text-emerald-700">
                 {formatNumber(visitorAndTrafficStats.totalBuyers)}
               </strong>
-              명
             </span>
-          </div>
-          <div className="mt-1 text-[11px] font-semibold text-gray-500 tabular-nums">
-            일평균 방문 {visitorAndTrafficStats.avgVisited}명 · 구매{' '}
-            {visitorAndTrafficStats.avgBuyers}명
           </div>
         </div>
 
-        {/* 거리 유동인구 분포 */}
-        <div className="rounded-2xl p-3.5 sm:p-4 bg-white border border-sky-200 shadow-2xs">
+        {/* 거리 유동 */}
+        <div className="rounded-2xl p-4 bg-white border-2 border-sky-200/80 shadow-2xs flex flex-col justify-between min-h-[96px]">
           <div className="flex items-center justify-between gap-1">
-            <span className="text-xs font-extrabold text-sky-900">🚶 거리 유동 패턴</span>
-            <span className="text-[10.5px] font-bold bg-sky-50 text-sky-700 border border-sky-200 px-2 py-0.5 rounded-full tabular-nums">
-              총 {monthEntries.length}일
+            <span className="text-xs sm:text-sm font-extrabold text-sky-900 whitespace-nowrap">
+              🚶 거리 유동
+            </span>
+            <span className="text-[11px] font-bold text-sky-700 tabular-nums whitespace-nowrap shrink-0">
+              {monthEntries.length}일
             </span>
           </div>
-          <div className="mt-2.5 flex items-center gap-1.5 flex-wrap text-[11px] font-bold tabular-nums">
+          <div className="mt-2 grid grid-cols-3 gap-1.5 text-center tabular-nums">
             <button
               type="button"
               onClick={() =>
                 setFilterTraffic(filterTraffic === '많음' ? '' : '많음')
               }
-              className={`px-2 py-0.5 rounded-md border transition-colors ${
+              className={`py-1 rounded-lg border text-xs font-extrabold transition-colors whitespace-nowrap ${
                 filterTraffic === '많음'
                   ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
               }`}
             >
               많음 {visitorAndTrafficStats.trafficCounts.많음}
@@ -626,10 +612,10 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
               onClick={() =>
                 setFilterTraffic(filterTraffic === '보통' ? '' : '보통')
               }
-              className={`px-2 py-0.5 rounded-md border transition-colors ${
+              className={`py-1 rounded-lg border text-xs font-extrabold transition-colors whitespace-nowrap ${
                 filterTraffic === '보통'
                   ? 'bg-sky-600 text-white border-sky-600'
-                  : 'bg-sky-50 text-sky-700 border-sky-200'
+                  : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100'
               }`}
             >
               보통 {visitorAndTrafficStats.trafficCounts.보통}
@@ -639,17 +625,14 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
               onClick={() =>
                 setFilterTraffic(filterTraffic === '한산' ? '' : '한산')
               }
-              className={`px-2 py-0.5 rounded-md border transition-colors ${
+              className={`py-1 rounded-lg border text-xs font-extrabold transition-colors whitespace-nowrap ${
                 filterTraffic === '한산'
                   ? 'bg-slate-700 text-white border-slate-700'
-                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
               }`}
             >
               한산 {visitorAndTrafficStats.trafficCounts.한산}
             </button>
-          </div>
-          <div className="mt-1.5 text-[11px] text-gray-400 font-medium">
-            버튼을 누르면 해당 날만 모아봅니다
           </div>
         </div>
       </div>
