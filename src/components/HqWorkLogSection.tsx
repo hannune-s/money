@@ -118,6 +118,17 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
   const [filterTraffic, setFilterTraffic] = useState<FootTrafficType>('');
   const [searchQuery, setSearchQuery] = useState('');
 
+  // 리스트 접기/펼치기 + 페이지네이션 (한 페이지 5건)
+  const PAGE_SIZE = 5;
+  const [currentPage, setCurrentPage] = useState(1);
+  const [expandedIds, setExpandedIds] = useState<string[]>([]);
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
   const allTags = useMemo(() => {
     return Array.from(new Set([...DEFAULT_TAGS, ...customTags]));
   }, [customTags]);
@@ -444,6 +455,18 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
       return true;
     });
   }, [monthEntries, filterTag, filterWeather, filterTraffic, searchQuery]);
+
+  // 필터·검색 조건 변경 시 1페이지로 초기화
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedMonth, filterTag, filterWeather, filterTraffic, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredEntries.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedEntries = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredEntries.slice(start, start + PAGE_SIZE);
+  }, [filteredEntries, safePage]);
 
   // 현재 입력 중인 손님 구매율 실시간 미리보기
   const previewVisited = parseInt(visitedCount || '0', 10) || 0;
@@ -972,7 +995,7 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
           </div>
         </div>
 
-        {/* 타임라인 리스트 */}
+        {/* 타임라인 리스트 (컴팩트 1줄 요약 · 클릭 시 내용 펼침 · 5건씩 페이지네이션) */}
         {initialLoading ? (
           <div className="py-10 text-center text-xs text-gray-400">
             업무일지를 불러오는 중...
@@ -984,100 +1007,191 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
               : '선택하신 조건에 해당하는 기록이 없습니다.'}
           </div>
         ) : (
-          <div className="divide-y divide-gray-100 border border-gray-200 rounded-xl overflow-hidden">
-            {filteredEntries.map((item, idx) => {
-              const weatherMeta = WEATHER_OPTIONS.find((w) => w.value === item.weather);
-              const trafficMeta = TRAFFIC_OPTIONS.find((t) => t.value === item.footTraffic);
-              const conv =
-                item.visitedCount > 0
-                  ? Math.round((item.buyerCount / item.visitedCount) * 100)
-                  : 0;
+          <div className="space-y-3">
+            <div className="divide-y divide-gray-100 border border-gray-200 rounded-xl overflow-hidden bg-white">
+              {paginatedEntries.map((item, idx) => {
+                const isExpanded = expandedIds.includes(item.id);
+                const weatherMeta = WEATHER_OPTIONS.find((w) => w.value === item.weather);
+                const trafficMeta = TRAFFIC_OPTIONS.find((t) => t.value === item.footTraffic);
+                const conv =
+                  item.visitedCount > 0
+                    ? Math.round((item.buyerCount / item.visitedCount) * 100)
+                    : 0;
 
-              // 특정 태그 필터 중일 때 직전(더 오래된) 기록과의 일수 간격 계산
-              const prevOlderItem = filteredEntries[idx + 1];
-              const gapDays =
-                filterTag !== 'all' && prevOlderItem
-                  ? diffDays(prevOlderItem.date, item.date)
-                  : null;
+                // 특정 태그 필터 중일 때 직전(더 오래된) 기록과의 일수 간격 계산
+                const globalIdx = (safePage - 1) * PAGE_SIZE + idx;
+                const prevOlderItem = filteredEntries[globalIdx + 1];
+                const gapDays =
+                  filterTag !== 'all' && prevOlderItem
+                    ? diffDays(prevOlderItem.date, item.date)
+                    : null;
 
-              return (
-                <div
-                  key={item.id}
-                  className="p-3.5 sm:p-4 bg-white hover:bg-gray-50/70 transition-colors space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                      <span className="text-xs sm:text-sm font-extrabold text-gray-900 tabular-nums">
-                        📅 {item.date} ({getDayOfWeek(item.date)})
+                const firstLineMemo = (item.memo || '').split('\n')[0].trim();
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`transition-colors ${
+                      isExpanded ? 'bg-teal-50/25' : 'bg-white hover:bg-gray-50/80'
+                    }`}
+                  >
+                    {/* 1줄 컴팩트 요약 행 (클릭해서 펼치기/접기) */}
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(item.id)}
+                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left"
+                    >
+                      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
+                        <span className="text-xs sm:text-sm font-extrabold text-gray-900 tabular-nums whitespace-nowrap shrink-0">
+                          {item.date} ({getDayOfWeek(item.date)})
+                        </span>
+
+                        {gapDays !== null && gapDays > 0 && (
+                          <span className="text-[10.5px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded-full tabular-nums whitespace-nowrap shrink-0">
+                            +{gapDays}일
+                          </span>
+                        )}
+
+                        {weatherMeta && (
+                          <span className="text-[11px] font-bold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0">
+                            {weatherMeta.icon} {weatherMeta.label}
+                          </span>
+                        )}
+
+                        {trafficMeta && (
+                          <span
+                            className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md border whitespace-nowrap shrink-0 ${trafficMeta.badgeClass}`}
+                          >
+                            {trafficMeta.value}
+                          </span>
+                        )}
+
+                        {(item.visitedCount > 0 || item.buyerCount > 0) && (
+                          <span className="text-[11px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap shrink-0">
+                            방문 {item.visitedCount} · 구매 {item.buyerCount}
+                            {item.visitedCount > 0 ? ` (${conv}%)` : ''}
+                          </span>
+                        )}
+
+                        {Array.isArray(item.tags) && item.tags.length > 0 && (
+                          <span className="hidden sm:inline-block text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200/80 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
+                            {item.tags[0]}
+                            {item.tags.length > 1 ? ` +${item.tags.length - 1}` : ''}
+                          </span>
+                        )}
+
+                        {firstLineMemo && !isExpanded && (
+                          <span className="text-xs text-gray-500 truncate min-w-0">
+                            {firstLineMemo}
+                          </span>
+                        )}
+                      </div>
+
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-md border whitespace-nowrap shrink-0 transition-colors ${
+                          isExpanded
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-gray-50 text-gray-500 border-gray-200'
+                        }`}
+                      >
+                        {isExpanded ? '접기 ▲' : '내용 ▼'}
                       </span>
+                    </button>
 
-                      {gapDays !== null && gapDays > 0 && (
-                        <span className="text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full tabular-nums">
-                          +{gapDays}일 간격
-                        </span>
-                      )}
+                    {/* 펼쳤을 때 보이는 상세 내용 + 수정/삭제 */}
+                    {isExpanded && (
+                      <div className="px-3.5 pb-3.5 pt-1 border-t border-gray-100/90 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {Array.isArray(item.tags) && item.tags.length > 0 ? (
+                              item.tags.map((t) => (
+                                <span
+                                  key={t}
+                                  className="text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200/80 px-2.5 py-0.5 rounded-full"
+                                >
+                                  {t}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-[11px] text-gray-400">선택된 태그 없음</span>
+                            )}
+                          </div>
 
-                      {weatherMeta && (
-                        <span className="text-[11px] font-bold bg-gray-100 text-gray-700 px-2 py-0.5 rounded-full">
-                          {weatherMeta.icon} {weatherMeta.label}
-                        </span>
-                      )}
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(item)}
+                              className="text-[11px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-md"
+                            >
+                              수정
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(item.id)}
+                              className="text-[11px] font-bold text-red-600 bg-red-50 hover:bg-red-100 px-2.5 py-1 rounded-md"
+                            >
+                              삭제
+                            </button>
+                          </div>
+                        </div>
 
-                      {trafficMeta && (
-                        <span
-                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${trafficMeta.badgeClass}`}
-                        >
-                          🚶 {trafficMeta.label}
-                        </span>
-                      )}
-
-                      {(item.visitedCount > 0 || item.buyerCount > 0) && (
-                        <span className="text-[11px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full tabular-nums">
-                          방문 {item.visitedCount}명 · 구매 {item.buyerCount}명
-                          {item.visitedCount > 0 ? ` (${conv}%)` : ''}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleEdit(item)}
-                        className="text-[11px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded"
-                      >
-                        수정
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item.id)}
-                        className="text-[11px] font-bold text-red-600 bg-red-50 hover:bg-red-100 px-2 py-0.5 rounded"
-                      >
-                        삭제
-                      </button>
-                    </div>
+                        {item.memo ? (
+                          <div className="text-xs sm:text-sm text-gray-800 leading-relaxed whitespace-pre-wrap bg-white border border-gray-200/80 rounded-xl px-3.5 py-2.5">
+                            {item.memo}
+                          </div>
+                        ) : (
+                          <div className="text-xs text-gray-400 italic px-1">
+                            작성된 메모 내용이 없습니다.
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
+                );
+              })}
+            </div>
 
-                  {Array.isArray(item.tags) && item.tags.length > 0 && (
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {item.tags.map((t) => (
-                        <span
-                          key={t}
-                          className="text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200/80 px-2.5 py-0.5 rounded-full"
-                        >
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+            {/* 페이지네이션 (5건 단위) */}
+            <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+              <span className="text-xs font-semibold text-gray-500 tabular-nums">
+                총 {filteredEntries.length}건 · {safePage} / {totalPages} 페이지
+              </span>
 
-                  {item.memo && (
-                    <div className="text-xs sm:text-sm text-gray-800 leading-relaxed whitespace-pre-wrap bg-gray-50/70 border border-gray-100 rounded-xl px-3 py-2">
-                      {item.memo}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  이전
+                </button>
+
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`min-w-[30px] h-[30px] px-2 rounded-lg text-xs font-extrabold border tabular-nums transition-colors ${
+                      pageNum === safePage
+                        ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
+                        : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  다음
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>
