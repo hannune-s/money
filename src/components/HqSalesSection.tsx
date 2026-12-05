@@ -8,13 +8,16 @@ export const HQ_SALES_STORAGE_DATE = '1970-01-12';
 export interface HqMenuItem {
   id: string;
   name: string;
-  price: number; // 판매가 (원)
+  price: number; // 정상 판매가 (원)
+  salePrice?: number; // 세일 판매가 (원, 선택)
 }
 
 export interface HqDailySaleEntry {
   menuId: string;
   menuName: string;
-  unitPrice: number;
+  unitPrice: number; // 실제 판매 단가 (정상가 또는 세일가)
+  regularPrice?: number; // 원래 정상가 (폐기 손실 기준 및 세일 여부 판단용)
+  isSalePrice?: boolean; // 세일가 적용 여부
   soldQty: number;
   wasteQty: number;
 }
@@ -92,14 +95,17 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   const [isMenuManagerOpen, setIsMenuManagerOpen] = useState(false);
   const [newMenuName, setNewMenuName] = useState('');
   const [newMenuPrice, setNewMenuPrice] = useState('');
+  const [newMenuSalePrice, setNewMenuSalePrice] = useState('');
   const [editingMenuId, setEditingMenuId] = useState<string | null>(null);
   const [editMenuName, setEditMenuName] = useState('');
   const [editMenuPrice, setEditMenuPrice] = useState('');
+  const [editMenuSalePrice, setEditMenuSalePrice] = useState('');
 
   // [좌측] 일별 판매 · 폐기 입력 폼 상태
   const [saleDate, setSaleDate] = useState(getKstDate());
   const [soldQtyMap, setSoldQtyMap] = useState<Record<string, string>>({});
   const [wasteQtyMap, setWasteQtyMap] = useState<Record<string, string>>({});
+  const [unitPriceMap, setUnitPriceMap] = useState<Record<string, string>>({});
   const [saleMemo, setSaleMemo] = useState('');
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
 
@@ -218,18 +224,20 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     e.preventDefault();
     const trimmed = newMenuName.trim();
     const priceNum = parseNumber(newMenuPrice);
+    const salePriceNum = parseNumber(newMenuSalePrice);
     if (!trimmed) {
       alert('메뉴 이름을 입력해주세요.');
       return;
     }
     if (priceNum <= 0) {
-      alert('판매가를 올바르게 입력해주세요.');
+      alert('정상 판매가를 올바르게 입력해주세요.');
       return;
     }
     const newItem: HqMenuItem = {
       id: `menu-${Date.now()}`,
       name: trimmed,
       price: priceNum,
+      ...(salePriceNum > 0 ? { salePrice: salePriceNum } : {}),
     };
     await saveAllToDb({
       menus: [...menus, newItem],
@@ -238,17 +246,26 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     });
     setNewMenuName('');
     setNewMenuPrice('');
+    setNewMenuSalePrice('');
   };
 
   const handleSaveEditMenu = async (menuId: string) => {
     const trimmed = editMenuName.trim();
     const priceNum = parseNumber(editMenuPrice);
+    const salePriceNum = parseNumber(editMenuSalePrice);
     if (!trimmed || priceNum <= 0) {
-      alert('메뉴명과 판매가를 올바르게 입력해주세요.');
+      alert('메뉴명과 정상 판매가를 올바르게 입력해주세요.');
       return;
     }
     const nextMenus = menus.map((m) =>
-      m.id === menuId ? { ...m, name: trimmed, price: priceNum } : m
+      m.id === menuId
+        ? {
+            ...m,
+            name: trimmed,
+            price: priceNum,
+            salePrice: salePriceNum > 0 ? salePriceNum : undefined,
+          }
+        : m
     );
     await saveAllToDb({
       menus: nextMenus,
@@ -291,11 +308,32 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     });
   };
 
+  const getAppliedUnitPrice = (menu: HqMenuItem) => {
+    const raw = unitPriceMap[menu.id];
+    if (raw === undefined) return menu.price;
+    return parseNumber(raw);
+  };
+
+  const applyPriceModeAll = (mode: 'regular' | 'sale') => {
+    if (mode === 'regular') {
+      setUnitPriceMap({});
+      return;
+    }
+    const next: Record<string, string> = {};
+    menus.forEach((m) => {
+      if (m.salePrice && m.salePrice > 0) {
+        next[m.id] = formatNumber(m.salePrice);
+      }
+    });
+    setUnitPriceMap(next);
+  };
+
   const resetSaleForm = () => {
     setEditingLogId(null);
     setSaleDate(getKstDate());
     setSoldQtyMap({});
     setWasteQtyMap({});
+    setUnitPriceMap({});
     setSaleMemo('');
   };
 
@@ -308,24 +346,31 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     menus.forEach((m) => {
       const sq = parseInt(soldQtyMap[m.id] || '0', 10) || 0;
       const wq = parseInt(wasteQtyMap[m.id] || '0', 10) || 0;
+      const appliedPrice = getAppliedUnitPrice(m);
       soldPacks += sq;
       wastePacks += wq;
-      revenue += sq * m.price;
+      revenue += sq * appliedPrice;
       wasteLoss += wq * m.price;
     });
     return { soldPacks, wastePacks, revenue, wasteLoss };
-  }, [menus, soldQtyMap, wasteQtyMap]);
+  }, [menus, soldQtyMap, wasteQtyMap, unitPriceMap]);
 
   const handleSaveSaleLog = async (e: React.FormEvent) => {
     e.preventDefault();
     const items: HqDailySaleEntry[] = menus
-      .map((m) => ({
-        menuId: m.id,
-        menuName: m.name,
-        unitPrice: m.price,
-        soldQty: Math.max(0, parseInt(soldQtyMap[m.id] || '0', 10) || 0),
-        wasteQty: Math.max(0, parseInt(wasteQtyMap[m.id] || '0', 10) || 0),
-      }))
+      .map((m) => {
+        const appliedPrice = getAppliedUnitPrice(m);
+        const isSale = appliedPrice !== m.price;
+        return {
+          menuId: m.id,
+          menuName: m.name,
+          unitPrice: appliedPrice,
+          regularPrice: m.price,
+          isSalePrice: isSale,
+          soldQty: Math.max(0, parseInt(soldQtyMap[m.id] || '0', 10) || 0),
+          wasteQty: Math.max(0, parseInt(wasteQtyMap[m.id] || '0', 10) || 0),
+        };
+      })
       .filter((it) => it.soldQty > 0 || it.wasteQty > 0);
 
     if (items.length === 0) {
@@ -366,12 +411,17 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     setSaleDate(log.date);
     const nextSold: Record<string, string> = {};
     const nextWaste: Record<string, string> = {};
+    const nextPrice: Record<string, string> = {};
     log.items.forEach((it) => {
       if (it.soldQty > 0) nextSold[it.menuId] = String(it.soldQty);
       if (it.wasteQty > 0) nextWaste[it.menuId] = String(it.wasteQty);
+      if (typeof it.unitPrice === 'number') {
+        nextPrice[it.menuId] = formatNumber(it.unitPrice);
+      }
     });
     setSoldQtyMap(nextSold);
     setWasteQtyMap(nextWaste);
+    setUnitPriceMap(nextPrice);
     setSaleMemo(log.memo || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -435,6 +485,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
         const sq = Number(it.soldQty) || 0;
         const wq = Number(it.wasteQty) || 0;
         const price = Number(it.unitPrice) || 0;
+        const wastePrice = Number(it.regularPrice) || price;
         if (!perMenu[it.menuId]) {
           perMenu[it.menuId] = {
             menuId: it.menuId,
@@ -448,12 +499,12 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
         perMenu[it.menuId].soldQty += sq;
         perMenu[it.menuId].wasteQty += wq;
         perMenu[it.menuId].revenue += sq * price;
-        perMenu[it.menuId].wasteLoss += wq * price;
+        perMenu[it.menuId].wasteLoss += wq * wastePrice;
 
         totalSoldQty += sq;
         totalWasteQty += wq;
         totalRevenue += sq * price;
-        totalWasteLoss += wq * price;
+        totalWasteLoss += wq * wastePrice;
       });
     });
 
@@ -708,11 +759,12 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
         const sq = Number(it.soldQty) || 0;
         const wq = Number(it.wasteQty) || 0;
         const price = Number(it.unitPrice) || 0;
+        const wastePrice = Number(it.regularPrice) || price;
         if (!perMenu[it.menuId]) {
           perMenu[it.menuId] = {
             menuId: it.menuId,
             menuName: it.menuName,
-            unitPrice: price,
+            unitPrice: wastePrice,
             producedQty: 0,
             soldQty: 0,
             wasteQty: 0,
@@ -723,12 +775,12 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
         perMenu[it.menuId].soldQty += sq;
         perMenu[it.menuId].wasteQty += wq;
         perMenu[it.menuId].salesRevenue += sq * price;
-        perMenu[it.menuId].wasteLoss += wq * price;
+        perMenu[it.menuId].wasteLoss += wq * wastePrice;
 
         totalSoldPacks += sq;
         totalWastePacks += wq;
         totalSalesRevenue += sq * price;
-        totalWasteLoss += wq * price;
+        totalWasteLoss += wq * wastePrice;
       });
     });
 
@@ -806,6 +858,11 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 <span className="text-amber-700 font-extrabold">
                   {formatNumber(m.price)}원
                 </span>
+                {m.salePrice && m.salePrice > 0 && (
+                  <span className="text-[11px] font-extrabold text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.2 rounded-full">
+                    세일 {formatNumber(m.salePrice)}원
+                  </span>
+                )}
               </span>
             ))}
           </div>
@@ -814,7 +871,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
             onClick={() => setIsMenuManagerOpen((prev) => !prev)}
             className="text-xs font-bold text-indigo-600 hover:text-indigo-800 whitespace-nowrap"
           >
-            {isMenuManagerOpen ? '접기 ▲' : '+ 새 메뉴 추가 / 가격 수정'}
+            {isMenuManagerOpen ? '접기 ▲' : '+ 새 메뉴 추가 / 정상가·세일가 수정'}
           </button>
         </div>
 
@@ -830,36 +887,62 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                     className="p-3 rounded-xl border border-gray-200 bg-gray-50/70 flex items-center justify-between gap-2"
                   >
                     {isEditing ? (
-                      <div className="flex items-center gap-1.5 w-full">
-                        <input
-                          type="text"
-                          value={editMenuName}
-                          onChange={(e) => setEditMenuName(e.target.value)}
-                          className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg text-xs font-bold"
-                          placeholder="메뉴명"
-                        />
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={editMenuPrice}
-                          onChange={(e) => setEditMenuPrice(formatAmountInput(e.target.value))}
-                          className="w-24 px-2 py-1.5 bg-white border border-gray-300 rounded-lg text-xs font-bold text-right tabular-nums"
-                          placeholder="판매가"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleSaveEditMenu(m.id)}
-                          className="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold whitespace-nowrap"
-                        >
-                          저장
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingMenuId(null)}
-                          className="px-2 py-1.5 bg-gray-200 text-gray-600 rounded-lg text-xs font-bold whitespace-nowrap"
-                        >
-                          취소
-                        </button>
+                      <div className="space-y-2 w-full">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={editMenuName}
+                            onChange={(e) => setEditMenuName(e.target.value)}
+                            className="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg text-xs font-bold"
+                            placeholder="메뉴명"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div>
+                            <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
+                              정상가 (원)
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={editMenuPrice}
+                              onChange={(e) => setEditMenuPrice(formatAmountInput(e.target.value))}
+                              className="w-full px-2 py-1.5 bg-white border border-gray-300 rounded-lg text-xs font-bold text-right tabular-nums"
+                              placeholder="정상가"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-rose-600 mb-0.5">
+                              세일가 (선택)
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={editMenuSalePrice}
+                              onChange={(e) =>
+                                setEditMenuSalePrice(formatAmountInput(e.target.value))
+                              }
+                              className="w-full px-2 py-1.5 bg-rose-50/40 border border-rose-200 rounded-lg text-xs font-bold text-right tabular-nums"
+                              placeholder="비우면 없음"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleSaveEditMenu(m.id)}
+                            className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold whitespace-nowrap"
+                          >
+                            저장
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingMenuId(null)}
+                            className="px-2.5 py-1.5 bg-gray-200 text-gray-600 rounded-lg text-xs font-bold whitespace-nowrap"
+                          >
+                            취소
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <>
@@ -867,8 +950,13 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                           <div className="text-sm font-extrabold text-gray-900 truncate">
                             {m.name}
                           </div>
-                          <div className="text-xs font-bold text-amber-700 tabular-nums">
-                            판매가 {formatNumber(m.price)}원
+                          <div className="text-xs font-bold text-amber-700 tabular-nums flex items-center gap-1.5 flex-wrap mt-0.5">
+                            <span>정상가 {formatNumber(m.price)}원</span>
+                            {m.salePrice && m.salePrice > 0 && (
+                              <span className="text-rose-600">
+                                · 세일가 {formatNumber(m.salePrice)}원
+                              </span>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
@@ -878,6 +966,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                               setEditingMenuId(m.id);
                               setEditMenuName(m.name);
                               setEditMenuPrice(formatNumber(m.price));
+                              setEditMenuSalePrice(
+                                m.salePrice && m.salePrice > 0 ? formatNumber(m.salePrice) : ''
+                              );
                             }}
                             className="text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-lg"
                           >
@@ -918,8 +1009,16 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 inputMode="numeric"
                 value={newMenuPrice}
                 onChange={(e) => setNewMenuPrice(formatAmountInput(e.target.value))}
-                placeholder="판매가 (원)"
-                className="w-full sm:w-36 px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs sm:text-sm font-bold text-right tabular-nums outline-none focus:ring-2 focus:ring-amber-500"
+                placeholder="정상가 (원)"
+                className="w-full sm:w-32 px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs sm:text-sm font-bold text-right tabular-nums outline-none focus:ring-2 focus:ring-amber-500"
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                value={newMenuSalePrice}
+                onChange={(e) => setNewMenuSalePrice(formatAmountInput(e.target.value))}
+                placeholder="세일가 (선택)"
+                className="w-full sm:w-32 px-3 py-2 bg-rose-50/50 border border-rose-200 rounded-xl text-xs sm:text-sm font-bold text-right tabular-nums outline-none focus:ring-2 focus:ring-rose-400"
               />
               <button
                 type="submit"
@@ -1180,100 +1279,209 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 </div>
               </div>
 
-              {/* 메뉴별 판매 / 폐기 수량 입력 행 */}
+              {/* 메뉴별 판매 / 폐기 수량 & 단가(정상가·세일가) 입력 행 */}
               <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap px-0.5">
+                  <span className="text-[11px] font-bold text-gray-500">
+                    💡 세일 판매 시 아래 단가 칸을 직접 수정하거나 [세일가] 버튼을 눌러주세요
+                  </span>
+                  {menus.some((m) => m.salePrice && m.salePrice > 0) && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => applyPriceModeAll('regular')}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors"
+                      >
+                        전체 정상가
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyPriceModeAll('sale')}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors"
+                      >
+                        전체 세일가
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {menus.map((m) => {
                   const sq = soldQtyMap[m.id] || '';
                   const wq = wasteQtyMap[m.id] || '';
                   const sqNum = parseInt(sq || '0', 10) || 0;
+                  const appliedPrice = getAppliedUnitPrice(m);
+                  const isSaleApplied = appliedPrice !== m.price;
+                  const priceInputVal =
+                    unitPriceMap[m.id] !== undefined
+                      ? unitPriceMap[m.id]
+                      : formatNumber(m.price);
+
                   return (
                     <div
                       key={m.id}
-                      className="p-3 sm:p-3.5 rounded-xl border border-gray-200 bg-gray-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className={`p-3 sm:p-3.5 rounded-xl border space-y-2.5 transition-colors ${
+                        isSaleApplied
+                          ? 'border-rose-200 bg-rose-50/30'
+                          : 'border-gray-200 bg-gray-50/60'
+                      }`}
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-extrabold text-gray-900">
-                            {m.name}
-                          </span>
-                          <span className="text-xs font-semibold text-gray-400 tabular-nums">
-                            {formatNumber(m.price)}원
-                          </span>
-                        </div>
-                        {sqNum > 0 && (
-                          <div className="text-[11px] font-bold text-emerald-700 mt-0.5 tabular-nums">
-                            매출 {formatNumber(sqNum * m.price)}원
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-extrabold text-gray-900">
+                              {m.name}
+                            </span>
+                            {isSaleApplied && (
+                              <span className="text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-full">
+                                세일가 적용
+                              </span>
+                            )}
                           </div>
-                        )}
+                          {sqNum > 0 && (
+                            <div className="text-[11px] font-bold text-emerald-700 mt-0.5 tabular-nums">
+                              매출 {formatNumber(sqNum * appliedPrice)}원
+                              {isSaleApplied && (
+                                <span className="text-gray-400 font-normal ml-1 line-through">
+                                  ({formatNumber(sqNum * m.price)}원)
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3 flex-wrap">
+                          {/* 판매 수량 */}
+                          <div className="flex items-center gap-1">
+                            <span className="text-[11px] font-bold text-emerald-700 mr-1 whitespace-nowrap">
+                              판매
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setSoldQtyMap, m.id, -1)}
+                              className="w-7 h-7 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 font-bold text-gray-700"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={sq}
+                              onChange={(e) =>
+                                setSoldQtyMap((prev) => ({
+                                  ...prev,
+                                  [m.id]: e.target.value.replace(/[^0-9]/g, ''),
+                                }))
+                              }
+                              placeholder="0"
+                              className="w-14 h-7 text-center bg-white border border-emerald-300 rounded-lg text-sm font-extrabold text-emerald-800 tabular-nums outline-none focus:ring-2 focus:ring-emerald-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setSoldQtyMap, m.id, 1)}
+                              className="w-7 h-7 rounded-lg bg-emerald-600 hover:bg-emerald-700 font-bold text-white"
+                            >
+                              +
+                            </button>
+                          </div>
+
+                          {/* 폐기 수량 */}
+                          <div className="flex items-center gap-1">
+                            <span className="text-[11px] font-bold text-rose-600 mr-1 whitespace-nowrap">
+                              폐기
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setWasteQtyMap, m.id, -1)}
+                              className="w-7 h-7 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 font-bold text-gray-700"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={wq}
+                              onChange={(e) =>
+                                setWasteQtyMap((prev) => ({
+                                  ...prev,
+                                  [m.id]: e.target.value.replace(/[^0-9]/g, ''),
+                                }))
+                              }
+                              placeholder="0"
+                              className="w-12 h-7 text-center bg-white border border-rose-300 rounded-lg text-sm font-extrabold text-rose-700 tabular-nums outline-none focus:ring-2 focus:ring-rose-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setWasteQtyMap, m.id, 1)}
+                              className="w-7 h-7 rounded-lg bg-rose-500 hover:bg-rose-600 font-bold text-white"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-3 flex-wrap">
-                        {/* 판매 수량 */}
-                        <div className="flex items-center gap-1">
-                          <span className="text-[11px] font-bold text-emerald-700 mr-1 whitespace-nowrap">
-                            판매
+                      {/* 판매 단가 선택 (정상가 / 세일가 원클릭 + 단가 직접 수정) */}
+                      <div className="pt-2 border-t border-black/5 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[11px] font-semibold text-gray-500">
+                            적용 단가:
                           </span>
                           <button
                             type="button"
-                            onClick={() => adjustQty(setSoldQtyMap, m.id, -1)}
-                            className="w-7 h-7 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 font-bold text-gray-700"
-                          >
-                            −
-                          </button>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={sq}
-                            onChange={(e) =>
-                              setSoldQtyMap((prev) => ({
-                                ...prev,
-                                [m.id]: e.target.value.replace(/[^0-9]/g, ''),
-                              }))
+                            onClick={() =>
+                              setUnitPriceMap((prev) => {
+                                const next = { ...prev };
+                                delete next[m.id];
+                                return next;
+                              })
                             }
-                            placeholder="0"
-                            className="w-14 h-7 text-center bg-white border border-emerald-300 rounded-lg text-sm font-extrabold text-emerald-800 tabular-nums outline-none focus:ring-2 focus:ring-emerald-500"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => adjustQty(setSoldQtyMap, m.id, 1)}
-                            className="w-7 h-7 rounded-lg bg-emerald-600 hover:bg-emerald-700 font-bold text-white"
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition-colors ${
+                              !isSaleApplied
+                                ? 'bg-slate-800 text-white border-slate-800'
+                                : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-100'
+                            }`}
                           >
-                            +
+                            정상가 {formatNumber(m.price)}
                           </button>
+                          {m.salePrice && m.salePrice > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setUnitPriceMap((prev) => ({
+                                  ...prev,
+                                  [m.id]: formatNumber(m.salePrice || m.price),
+                                }))
+                              }
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition-colors ${
+                                appliedPrice === m.salePrice
+                                  ? 'bg-rose-600 text-white border-rose-600'
+                                  : 'bg-white text-rose-600 border-rose-200 hover:bg-rose-50'
+                              }`}
+                            >
+                              세일가 {formatNumber(m.salePrice)}
+                            </button>
+                          )}
                         </div>
 
-                        {/* 폐기 수량 */}
-                        <div className="flex items-center gap-1">
-                          <span className="text-[11px] font-bold text-rose-600 mr-1 whitespace-nowrap">
-                            폐기
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => adjustQty(setWasteQtyMap, m.id, -1)}
-                            className="w-7 h-7 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 font-bold text-gray-700"
-                          >
-                            −
-                          </button>
+                        <div className="flex items-center gap-1 ml-auto">
                           <input
                             type="text"
                             inputMode="numeric"
-                            value={wq}
+                            value={priceInputVal}
                             onChange={(e) =>
-                              setWasteQtyMap((prev) => ({
+                              setUnitPriceMap((prev) => ({
                                 ...prev,
-                                [m.id]: e.target.value.replace(/[^0-9]/g, ''),
+                                [m.id]: formatAmountInput(e.target.value),
                               }))
                             }
-                            placeholder="0"
-                            className="w-12 h-7 text-center bg-white border border-rose-300 rounded-lg text-sm font-extrabold text-rose-700 tabular-nums outline-none focus:ring-2 focus:ring-rose-500"
+                            aria-label={`${m.name} 판매 단가`}
+                            className={`w-24 px-2 py-1 rounded-lg text-xs font-extrabold text-right tabular-nums border outline-none focus:ring-2 ${
+                              isSaleApplied
+                                ? 'bg-white border-rose-300 text-rose-700 focus:ring-rose-400'
+                                : 'bg-white border-gray-300 text-gray-800 focus:ring-emerald-500'
+                            }`}
                           />
-                          <button
-                            type="button"
-                            onClick={() => adjustQty(setWasteQtyMap, m.id, 1)}
-                            className="w-7 h-7 rounded-lg bg-rose-500 hover:bg-rose-600 font-bold text-white"
-                          >
-                            +
-                          </button>
+                          <span className="text-[11px] font-bold text-gray-500">원</span>
                         </div>
                       </div>
                     </div>
@@ -1490,18 +1698,33 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                           </div>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
-                          {log.items.map((it) => (
-                            <span
-                              key={it.menuId}
-                              className="text-[11px] bg-gray-100 text-gray-700 px-2 py-0.5 rounded-md font-medium tabular-nums"
-                            >
-                              {it.menuName}: 판매{' '}
-                              <strong className="text-emerald-700">{it.soldQty}팩</strong>
-                              {it.wasteQty > 0 && (
-                                <span className="text-rose-600"> / 폐기 {it.wasteQty}팩</span>
-                              )}
-                            </span>
-                          ))}
+                          {log.items.map((it) => {
+                            const isSale =
+                              it.isSalePrice ||
+                              (it.regularPrice && it.unitPrice !== it.regularPrice);
+                            return (
+                              <span
+                                key={it.menuId}
+                                className={`text-[11px] px-2 py-0.5 rounded-md font-medium tabular-nums ${
+                                  isSale
+                                    ? 'bg-rose-50 text-rose-900 border border-rose-200'
+                                    : 'bg-gray-100 text-gray-700'
+                                }`}
+                              >
+                                {it.menuName}
+                                {isSale && (
+                                  <span className="text-rose-600 font-extrabold ml-1">
+                                    (세일 {formatNumber(it.unitPrice)}원)
+                                  </span>
+                                )}
+                                : 판매{' '}
+                                <strong className="text-emerald-700">{it.soldQty}팩</strong>
+                                {it.wasteQty > 0 && (
+                                  <span className="text-rose-600"> / 폐기 {it.wasteQty}팩</span>
+                                )}
+                              </span>
+                            );
+                          })}
                         </div>
                         {log.memo && (
                           <div className="text-[11px] text-gray-500">📝 {log.memo}</div>
