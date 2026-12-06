@@ -37,12 +37,15 @@ export interface HqBrewBatchItem {
   qty: number;
 }
 
+export type BrewBatchType = 'bone' | 'meat';
+
 export interface HqBrewBatch {
   id: string;
   date: string; // YYYY-MM-DD
-  boneWeightKg: number;
-  boneCost: number;
-  extraCost: number;
+  brewType?: BrewBatchType; // 'bone' = 사골, 'meat' = 고기 (기존 데이터는 기본 'bone')
+  boneWeightKg: number; // 투입 중량 (kg)
+  boneCost: number; // 주재료 원가 (원)
+  extraCost: number; // 추가 원가 (원)
   items: HqBrewBatchItem[];
   totalPacks: number;
   totalRevenue: number;
@@ -117,7 +120,8 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   const [filterLogDate, setFilterLogDate] = useState<string>('');
   const [salesPage, setSalesPage] = useState(1);
 
-  // 사골 끓임 계산기 폼
+  // 사골 · 고기 끓임 계산기 폼
+  const [brewType, setBrewType] = useState<BrewBatchType>('bone');
   const [brewDate, setBrewDate] = useState(getKstDate());
   const [boneWeightKg, setBoneWeightKg] = useState('3');
   const [boneCost, setBoneCost] = useState('');
@@ -125,6 +129,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   const [brewQtyMap, setBrewQtyMap] = useState<Record<string, string>>({});
   const [brewMemo, setBrewMemo] = useState('');
   const [editingBatchId, setEditingBatchId] = useState<string | null>(null);
+  const [filterBrewType, setFilterBrewType] = useState<'all' | BrewBatchType>('all');
   const [brewPage, setBrewPage] = useState(1);
 
   const PAGE_SIZE = 5;
@@ -457,10 +462,11 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     };
   }, [boneWeightKg, boneCost, extraCost, brewQtyMap, menus]);
 
-  const resetBrewForm = () => {
+  const resetBrewForm = (nextType: BrewBatchType = brewType) => {
     setEditingBatchId(null);
+    setBrewType(nextType);
     setBrewDate(getKstDate());
-    setBoneWeightKg('3');
+    setBoneWeightKg(nextType === 'meat' ? '1' : '3');
     setBoneCost('');
     setExtraCost('');
     setBrewQtyMap({});
@@ -474,13 +480,14 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
       return;
     }
     if (brewCalc.totalCost <= 0) {
-      alert('사골 원가(또는 추가 원가)를 입력해주세요.');
+      alert(`${brewType === 'meat' ? '고기' : '사골'} 원가(또는 추가 원가)를 입력해주세요.`);
       return;
     }
 
     const record: HqBrewBatch = {
       id: editingBatchId || `brew-${Date.now()}`,
       date: brewDate,
+      brewType,
       boneWeightKg: brewCalc.kg,
       boneCost: brewCalc.bCost,
       extraCost: brewCalc.eCost,
@@ -504,12 +511,13 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
 
     nextBatches.sort((a, b) => b.date.localeCompare(a.date));
     await saveAllToDb({ menus, dailyLogs, brewBatches: nextBatches });
-    resetBrewForm();
+    resetBrewForm(brewType);
   };
 
   const handleEditBrewBatch = (batch: HqBrewBatch) => {
     setActiveTab('brew');
     setEditingBatchId(batch.id);
+    setBrewType(batch.brewType === 'meat' ? 'meat' : 'bone');
     setBrewDate(batch.date);
     setBoneWeightKg(batch.boneWeightKg ? String(batch.boneWeightKg) : '');
     setBoneCost(batch.boneCost ? formatNumber(batch.boneCost) : '');
@@ -524,7 +532,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   };
 
   const handleDeleteBrewBatch = async (id: string) => {
-    if (!confirm('이 사골 끓임 기록을 삭제하시겠습니까?')) return;
+    if (!confirm('이 끓임 기록을 삭제하시겠습니까?')) return;
     const nextBatches = brewBatches.filter((b) => b.id !== id);
     await saveAllToDb({ menus, dailyLogs, brewBatches: nextBatches });
     if (editingBatchId === id) resetBrewForm();
@@ -550,15 +558,41 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     });
   }, [dailyLogs, overviewMonth, filterLogDate]);
 
-  const filteredBrewBatches = useMemo(() => {
+  const monthBrewBatches = useMemo(() => {
     if (overviewMonth === 'all') return brewBatches;
     return brewBatches.filter((b) => b.date.startsWith(overviewMonth));
   }, [brewBatches, overviewMonth]);
 
+  const filteredBrewBatches = useMemo(() => {
+    if (filterBrewType === 'all') return monthBrewBatches;
+    return monthBrewBatches.filter(
+      (b) => (b.brewType === 'meat' ? 'meat' : 'bone') === filterBrewType
+    );
+  }, [monthBrewBatches, filterBrewType]);
+
+  const brewFilterSummary = useMemo(() => {
+    let totalKg = 0;
+    let totalPacks = 0;
+    let totalCost = 0;
+    filteredBrewBatches.forEach((b) => {
+      totalKg += Number(b.boneWeightKg) || 0;
+      totalPacks += Number(b.totalPacks) || 0;
+      totalCost += Number(b.totalCost) || 0;
+    });
+    const avgCostPerPack = totalPacks > 0 ? Math.round(totalCost / totalPacks) : 0;
+    return {
+      count: filteredBrewBatches.length,
+      totalKg: Number(totalKg.toFixed(1)),
+      totalPacks,
+      totalCost,
+      avgCostPerPack,
+    };
+  }, [filteredBrewBatches]);
+
   useEffect(() => {
     setSalesPage(1);
     setBrewPage(1);
-  }, [overviewMonth, filterLogDate]);
+  }, [overviewMonth, filterLogDate, filterBrewType]);
 
   const salesTotalPages = Math.max(1, Math.ceil(filteredSalesLogs.length / PAGE_SIZE));
   const safeSalesPage = Math.min(salesPage, salesTotalPages);
@@ -613,11 +647,21 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
 
     let totalProducedPacks = 0;
     let totalBoneKg = 0;
+    let totalMeatKg = 0;
+    let boneBatchCount = 0;
+    let meatBatchCount = 0;
     let totalBrewCost = 0;
 
     targetBatches.forEach((b) => {
       totalProducedPacks += Number(b.totalPacks) || 0;
-      totalBoneKg += Number(b.boneWeightKg) || 0;
+      const kg = Number(b.boneWeightKg) || 0;
+      if (b.brewType === 'meat') {
+        totalMeatKg += kg;
+        meatBatchCount += 1;
+      } else {
+        totalBoneKg += kg;
+        boneBatchCount += 1;
+      }
       totalBrewCost += Number(b.totalCost) || 0;
       (b.items || []).forEach((it) => {
         const qty = Number(it.qty) || 0;
@@ -685,8 +729,11 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
 
     return {
       batchCount: targetBatches.length,
+      boneBatchCount,
+      meatBatchCount,
       totalProducedPacks,
       totalBoneKg: Number(totalBoneKg.toFixed(1)),
+      totalMeatKg: Number(totalMeatKg.toFixed(1)),
       totalBrewCost,
       totalSoldPacks,
       totalWastePacks,
@@ -902,9 +949,11 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-gray-100">
           <div className="px-5 py-4 bg-amber-50/50">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-xs sm:text-sm font-bold text-amber-800">총 생산</span>
-              <span className="text-[11px] font-semibold text-amber-700/75 tabular-nums">
-                {overviewSummary.batchCount}회 · {overviewSummary.totalBoneKg}kg
+              <span className="text-xs sm:text-sm font-bold text-amber-800 whitespace-nowrap">
+                총 생산
+              </span>
+              <span className="text-[11px] font-semibold text-amber-700/80 tabular-nums whitespace-nowrap">
+                사골 {overviewSummary.totalBoneKg}kg · 고기 {overviewSummary.totalMeatKg}kg
               </span>
             </div>
             <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-amber-950 tabular-nums tracking-tight">
@@ -912,7 +961,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
               <span className="text-sm font-semibold text-amber-700/80 ml-0.5">팩</span>
             </div>
             <div className="mt-1 text-xs font-medium text-amber-800/80 tabular-nums">
-              원가 {formatNumber(overviewSummary.totalBrewCost)}원
+              원가 {formatNumber(overviewSummary.totalBrewCost)}원 ({overviewSummary.batchCount}회)
             </div>
           </div>
 
@@ -1054,7 +1103,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
               : 'text-gray-500 hover:text-gray-800'
           }`}
         >
-          사골 끓임 · 수율 계산 ({filteredBrewBatches.length})
+          사골 · 고기 끓임 ({monthBrewBatches.length})
         </button>
       </div>
 
@@ -1473,18 +1522,54 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
           </div>
         </div>
       ) : (
-        /* ==================== 4. [탭 2] 사골 끓임 수율 · 이익 계산기 + 이력 ==================== */
+        /* ==================== 4. [탭 2] 사골 · 고기 끓임 수율 · 이익 계산기 + 이력 ==================== */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* 계산기 폼 (좌측 7칸) */}
           <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-200 p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-2 pb-4 border-b border-gray-100">
-              <h3 className="text-sm sm:text-base font-bold text-gray-900">
-                {editingBatchId ? '사골 끓임 기록 수정' : '사골 끓임 · 수율 계산'}
-              </h3>
+            <div className="flex items-center justify-between gap-2 pb-4 border-b border-gray-100 flex-wrap">
+              <div className="flex items-center gap-3">
+                <h3 className="text-sm sm:text-base font-bold text-gray-900">
+                  {editingBatchId ? '끓임 기록 수정' : '사골 · 고기 끓임 계산'}
+                </h3>
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBrewType('bone');
+                      if (!editingBatchId && (boneWeightKg === '' || boneWeightKg === '1')) {
+                        setBoneWeightKg('3');
+                      }
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors ${
+                      brewType === 'bone'
+                        ? 'bg-amber-500 text-white border-amber-500'
+                        : 'bg-amber-50/75 text-amber-800 border-amber-200/80 hover:bg-amber-100/70'
+                    }`}
+                  >
+                    사골
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBrewType('meat');
+                      if (!editingBatchId && (boneWeightKg === '' || boneWeightKg === '3')) {
+                        setBoneWeightKg('1');
+                      }
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors ${
+                      brewType === 'meat'
+                        ? 'bg-rose-500 text-white border-rose-500'
+                        : 'bg-rose-50/75 text-rose-800 border-rose-200/80 hover:bg-rose-100/70'
+                    }`}
+                  >
+                    고기
+                  </button>
+                </div>
+              </div>
               {editingBatchId && (
                 <button
                   type="button"
-                  onClick={resetBrewForm}
+                  onClick={() => resetBrewForm('bone')}
                   className="text-xs font-semibold text-gray-500 hover:text-gray-900 px-2.5 py-1 rounded-md hover:bg-gray-100"
                 >
                   취소
@@ -1506,28 +1591,36 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 mb-1.5">
-                    사골 중량 (kg)
+                  <label
+                    className={`block text-xs font-semibold mb-1.5 ${
+                      brewType === 'meat' ? 'text-rose-700' : 'text-amber-800'
+                    }`}
+                  >
+                    {brewType === 'meat' ? '고기 중량 (kg)' : '사골 중량 (kg)'}
                   </label>
                   <input
                     type="text"
                     inputMode="decimal"
                     value={boneWeightKg}
                     onChange={(e) => setBoneWeightKg(e.target.value.replace(/[^0-9.]/g, ''))}
-                    placeholder="3"
+                    placeholder={brewType === 'meat' ? '1' : '3'}
                     className="w-full h-9 px-3 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-gray-900 outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 mb-1.5">
-                    사골 원가 (원)
+                  <label
+                    className={`block text-xs font-semibold mb-1.5 ${
+                      brewType === 'meat' ? 'text-rose-700' : 'text-amber-800'
+                    }`}
+                  >
+                    {brewType === 'meat' ? '고기 원가 (원)' : '사골 원가 (원)'}
                   </label>
                   <input
                     type="text"
                     inputMode="numeric"
                     value={boneCost}
                     onChange={(e) => setBoneCost(formatAmountInput(e.target.value))}
-                    placeholder="25,000"
+                    placeholder={brewType === 'meat' ? '36,000' : '25,000'}
                     className="w-full h-9 px-3 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-gray-900 outline-none"
                   />
                 </div>
@@ -1657,7 +1750,11 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                   type="text"
                   value={brewMemo}
                   onChange={(e) => setBrewMemo(e.target.value)}
-                  placeholder="메모 (선택)"
+                  placeholder={
+                    brewType === 'meat'
+                      ? '메모 (선택 — 부위, 삶은 시간 등)'
+                      : '메모 (선택 — 사골 회차 등)'
+                  }
                   className="flex-1 h-10 px-3 bg-white border border-gray-200 rounded-xl text-xs sm:text-sm outline-none focus:border-gray-900"
                 />
                 <button
@@ -1665,15 +1762,21 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                   disabled={saving}
                   className="h-10 px-5 bg-gray-900 hover:bg-black disabled:bg-gray-300 text-white font-semibold rounded-xl text-sm whitespace-nowrap"
                 >
-                  {saving ? '저장 중...' : editingBatchId ? '수정 저장' : '끓임 기록 저장'}
+                  {saving
+                    ? '저장 중...'
+                    : editingBatchId
+                    ? '수정 저장'
+                    : brewType === 'meat'
+                    ? '고기 끓임 저장'
+                    : '사골 끓임 저장'}
                 </button>
               </div>
             </form>
           </div>
 
-          {/* 사골 끓임 이력 (우측 5칸) */}
+          {/* 사골 · 고기 끓임 이력 (우측 5칸) */}
           <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-gray-900">
                   끓임 이력
@@ -1682,61 +1785,129 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                   {filteredBrewBatches.length}회
                 </span>
               </div>
+
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setFilterBrewType('all')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${
+                    filterBrewType === 'all'
+                      ? 'bg-gray-900 text-white border-gray-900'
+                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                  }`}
+                >
+                  전체
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterBrewType('bone')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${
+                    filterBrewType === 'bone'
+                      ? 'bg-amber-500 text-white border-amber-500'
+                      : 'bg-amber-50/75 text-amber-800 border-amber-200/80 hover:bg-amber-100/70'
+                  }`}
+                >
+                  사골
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterBrewType('meat')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${
+                    filterBrewType === 'meat'
+                      ? 'bg-rose-500 text-white border-rose-500'
+                      : 'bg-rose-50/75 text-rose-800 border-rose-200/80 hover:bg-rose-100/70'
+                  }`}
+                >
+                  고기
+                </button>
+              </div>
             </div>
+
+            {/* 선택된 구분 누적 한 줄 요약 */}
+            {brewFilterSummary.count > 0 && (
+              <div className="px-3 py-2 rounded-lg bg-gray-50 border border-gray-100 flex items-center justify-between gap-2 text-xs text-gray-600 tabular-nums flex-wrap">
+                <span>
+                  누적 <strong className="text-gray-900">{brewFilterSummary.totalKg}kg</strong> →{' '}
+                  <strong className="text-gray-900">
+                    {formatNumber(brewFilterSummary.totalPacks)}팩
+                  </strong>
+                </span>
+                <span>
+                  원가{' '}
+                  <strong className="text-gray-900">
+                    {formatNumber(brewFilterSummary.totalCost)}원
+                  </strong>{' '}
+                  (평균 {formatNumber(brewFilterSummary.avgCostPerPack)}원)
+                </span>
+              </div>
+            )}
 
             {initialLoading ? (
               <div className="py-10 text-center text-xs text-gray-400">불러오는 중...</div>
             ) : filteredBrewBatches.length === 0 ? (
               <div className="py-10 text-center text-xs text-gray-400 border border-dashed border-gray-200 rounded-xl">
-                저장된 사골 끓임 기록이 없습니다.
+                저장된 {filterBrewType === 'meat' ? '고기 ' : filterBrewType === 'bone' ? '사골 ' : ''}
+                끓임 기록이 없습니다.
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="divide-y divide-gray-100 border-t border-b border-gray-200">
-                  {paginatedBrewBatches.map((batch) => (
-                    <div key={batch.id} className="py-3 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 tabular-nums flex-wrap">
-                          <span className="text-xs font-bold text-gray-900">{batch.date}</span>
-                          <span className="text-xs text-gray-500">
-                            {batch.boneWeightKg}kg · {batch.totalPacks}팩
-                          </span>
-                          <span className="text-xs font-bold text-emerald-700">
-                            {batch.netProfit >= 0 ? '+' : ''}
-                            {formatNumber(batch.netProfit)}원 ({batch.marginRate}%)
-                          </span>
+                  {paginatedBrewBatches.map((batch) => {
+                    const isMeat = batch.brewType === 'meat';
+                    return (
+                      <div key={batch.id} className="py-3 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 tabular-nums flex-wrap">
+                            <span
+                              className={`text-[11px] font-bold px-1.5 py-0.5 rounded border ${
+                                isMeat
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200/80'
+                                  : 'bg-amber-50 text-amber-800 border-amber-200/80'
+                              }`}
+                            >
+                              {isMeat ? '고기' : '사골'}
+                            </span>
+                            <span className="text-xs font-bold text-gray-900">{batch.date}</span>
+                            <span className="text-xs text-gray-500">
+                              {batch.boneWeightKg}kg · {batch.totalPacks}팩
+                            </span>
+                            <span className="text-xs font-bold text-emerald-700">
+                              {batch.netProfit >= 0 ? '+' : ''}
+                              {formatNumber(batch.netProfit)}원 ({batch.marginRate}%)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 text-xs shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleEditBrewBatch(batch)}
+                              className="font-semibold text-gray-500 hover:text-gray-900"
+                            >
+                              수정
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteBrewBatch(batch.id)}
+                              className="font-semibold text-rose-600 hover:text-rose-700"
+                            >
+                              삭제
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 text-xs shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleEditBrewBatch(batch)}
-                            className="font-semibold text-gray-500 hover:text-gray-900"
-                          >
-                            수정
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteBrewBatch(batch.id)}
-                            className="font-semibold text-rose-600 hover:text-rose-700"
-                          >
-                            삭제
-                          </button>
+                        <div className="text-xs text-gray-500 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                          <span>원가 {formatNumber(batch.totalCost)}원</span>
+                          <span>팩당 {formatNumber(batch.costPerPack)}원</span>
+                          {(batch.items || []).map((it) => (
+                            <span key={it.menuId}>
+                              {it.menuName} {it.qty}팩
+                            </span>
+                          ))}
                         </div>
+                        {batch.memo && (
+                          <div className="text-xs text-gray-400">{batch.memo}</div>
+                        )}
                       </div>
-                      <div className="text-xs text-gray-500 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
-                        <span>원가 {formatNumber(batch.totalCost)}원</span>
-                        <span>팩당 {formatNumber(batch.costPerPack)}원</span>
-                        {(batch.items || []).map((it) => (
-                          <span key={it.menuId}>
-                            {it.menuName} {it.qty}팩
-                          </span>
-                        ))}
-                      </div>
-                      {batch.memo && (
-                        <div className="text-xs text-gray-400">{batch.memo}</div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {brewTotalPages > 1 && (
