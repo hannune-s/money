@@ -15,6 +15,7 @@ export interface BusinessParty {
   phone?: string; // 연락처 (선택)
   email?: string; // 이메일 주소 (계산서/명세서용)
   licenseNo?: string; // 식육판매업 영업신고번호 등 (선택)
+  bankAccount?: string; // 입금계좌 (공급자용)
 }
 
 export type StorageTemp = '냉장' | '냉동';
@@ -40,9 +41,44 @@ export interface HqTradeStatement {
   items: StatementLineItem[];
   totalWeightKg: number;
   totalAmount: number;
+  prevBalance?: number; // 전잔액 (이월 잔액)
+  paidAmount?: number; // 금회 입금액
+  currentBalance?: number; // 현잔액 (전잔액 + 당일합계 - 입금액)
+  customPrevBalance?: boolean; // 초기 이월잔액 수동 입력 여부
   memo?: string;
   createdAt: string;
 }
+
+// 날짜순(오래된 순)으로 전잔액 → 현잔액을 오차 없이 자동 재계산하고 최신순으로 반환
+const recalculateStatementBalances = (list: HqTradeStatement[]): HqTradeStatement[] => {
+  const asc = [...list].sort((a, b) => {
+    const d = a.date.localeCompare(b.date);
+    if (d !== 0) return d;
+    return (a.createdAt || '').localeCompare(b.createdAt || '');
+  });
+
+  let runningBalance = 0;
+  const computed = asc.map((stmt, idx) => {
+    const prev =
+      idx === 0 && stmt.customPrevBalance
+        ? Number(stmt.prevBalance) || 0
+        : idx === 0
+        ? Number(stmt.prevBalance) || 0
+        : runningBalance;
+    const total = Number(stmt.totalAmount) || 0;
+    const paid = Number(stmt.paidAmount) || 0;
+    const current = prev + total - paid;
+    runningBalance = current;
+    return {
+      ...stmt,
+      prevBalance: prev,
+      paidAmount: paid,
+      currentBalance: current,
+    };
+  });
+
+  return computed.reverse();
+};
 
 interface HqStatementPayload {
   supplier: BusinessParty;
@@ -61,6 +97,7 @@ const DEFAULT_SUPPLIER: BusinessParty = {
   phone: '',
   email: '',
   licenseNo: '',
+  bankAccount: '',
 };
 
 const DEFAULT_BUYER: BusinessParty = {
@@ -194,6 +231,8 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
     createDraftRow('한우 사골', '-', '냉동'),
     createDraftRow('한우 고기', '1+', '냉장'),
   ]);
+  const [paidAmountInput, setPaidAmountInput] = useState('');
+  const [manualPrevBalanceInput, setManualPrevBalanceInput] = useState('');
   const [memo, setMemo] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [activeTraceRowId, setActiveTraceRowId] = useState<string | null>(null);
@@ -259,7 +298,9 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
             buyer: parsed.buyer?.companyName
               ? { ...DEFAULT_BUYER, ...parsed.buyer }
               : DEFAULT_BUYER,
-            statements: Array.isArray(parsed.statements) ? parsed.statements : [],
+            statements: Array.isArray(parsed.statements)
+              ? recalculateStatementBalances(parsed.statements)
+              : [],
             recentTraceNumbers: Array.isArray(parsed.recentTraceNumbers)
               ? parsed.recentTraceNumbers
               : [],
@@ -294,7 +335,9 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
             buyer: parsed.buyer?.companyName
               ? { ...DEFAULT_BUYER, ...parsed.buyer }
               : DEFAULT_BUYER,
-            statements: Array.isArray(parsed.statements) ? parsed.statements : [],
+            statements: Array.isArray(parsed.statements)
+              ? recalculateStatementBalances(parsed.statements)
+              : [],
             recentTraceNumbers: Array.isArray(parsed.recentTraceNumbers)
               ? parsed.recentTraceNumbers
               : [],
@@ -394,9 +437,33 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
       createDraftRow('한우 사골', '-', '냉동'),
       createDraftRow('한우 고기', '1+', '냉장'),
     ]);
+    setPaidAmountInput('');
+    setManualPrevBalanceInput('');
     setMemo('');
     setActiveTraceRowId(null);
   };
+
+  // 현재 작성 중인 날짜 직전의 자동 이월 전잔액 계산
+  const priorBalanceInfo = useMemo(() => {
+    const others = statements.filter((s) => s.id !== editingId);
+    const asc = [...others].sort((a, b) => {
+      const d = a.date.localeCompare(b.date);
+      if (d !== 0) return d;
+      return (a.createdAt || '').localeCompare(b.createdAt || '');
+    });
+    const editingTarget = editingId ? statements.find((s) => s.id === editingId) : null;
+    const before = asc.filter((s) => {
+      if (s.date < issueDate) return true;
+      if (s.date > issueDate) return false;
+      if (editingTarget) {
+        return (s.createdAt || '') < (editingTarget.createdAt || '');
+      }
+      return true;
+    });
+    const hasPrior = before.length > 0;
+    const autoPrev = hasPrior ? Number(before[before.length - 1].currentBalance) || 0 : 0;
+    return { hasPrior, autoPrev };
+  }, [statements, editingId, issueDate]);
 
   const draftTotals = useMemo(() => {
     let totalWeightKg = 0;
@@ -405,11 +472,19 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
       totalWeightKg += parseFloat(r.weightKg) || 0;
       totalAmount += parseNum(r.amount);
     });
+    const prevBalance = priorBalanceInfo.hasPrior
+      ? priorBalanceInfo.autoPrev
+      : parseNum(manualPrevBalanceInput);
+    const paidAmount = parseNum(paidAmountInput);
+    const currentBalance = prevBalance + totalAmount - paidAmount;
     return {
       totalWeightKg: Number(totalWeightKg.toFixed(2)),
       totalAmount,
+      prevBalance,
+      paidAmount,
+      currentBalance,
     };
-  }, [rows]);
+  }, [rows, priorBalanceInfo, manualPrevBalanceInput, paidAmountInput]);
 
   const generateStatementNo = (dateStr: string) => {
     const compact = dateStr.replace(/-/g, '');
@@ -438,8 +513,9 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
       })
       .filter((it) => it.itemName && (it.weightKg > 0 || it.amount > 0));
 
-    if (validItems.length === 0) {
-      alert('최소 1개 이상의 품목(중량 또는 금액)을 입력해주세요.');
+    const paidAmount = parseNum(paidAmountInput);
+    if (validItems.length === 0 && paidAmount <= 0) {
+      alert('품목(중량·금액) 또는 입금액을 입력해주세요.');
       return;
     }
 
@@ -447,6 +523,9 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
       validItems.reduce((acc, it) => acc + it.weightKg, 0).toFixed(2)
     );
     const totalAmount = validItems.reduce((acc, it) => acc + it.amount, 0);
+    const prevBal = priorBalanceInfo.hasPrior
+      ? priorBalanceInfo.autoPrev
+      : parseNum(manualPrevBalanceInput);
 
     const existing = editingId ? statements.find((s) => s.id === editingId) : null;
     const record: HqTradeStatement = {
@@ -458,18 +537,19 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
       items: validItems,
       totalWeightKg,
       totalAmount,
+      prevBalance: prevBal,
+      paidAmount,
+      currentBalance: prevBal + totalAmount - paidAmount,
+      customPrevBalance: !priorBalanceInfo.hasPrior && prevBal > 0,
       memo: memo.trim(),
       createdAt: existing?.createdAt || new Date().toISOString(),
     };
 
-    const nextStatements = editingId
+    const rawNext = editingId
       ? statements.map((s) => (s.id === editingId ? record : s))
       : [record, ...statements];
-    nextStatements.sort((a, b) => {
-      const d = b.date.localeCompare(a.date);
-      if (d !== 0) return d;
-      return (b.createdAt || '').localeCompare(a.createdAt || '');
-    });
+    const nextStatements = recalculateStatementBalances(rawNext);
+    const savedRecord = nextStatements.find((s) => s.id === record.id) || record;
 
     // 최근 이력번호 최대 12개까지 자동 누적
     const newTraces = validItems
@@ -488,7 +568,7 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
 
     resetForm();
     if (openPrintAfter) {
-      setPreviewStatement(record);
+      setPreviewStatement(savedRecord);
     }
   };
 
@@ -496,17 +576,23 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
     setEditingId(stmt.id);
     setIssueDate(stmt.date);
     setRows(
-      stmt.items.map((it) => ({
-        id: it.id || `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        itemName: it.itemName,
-        origin: it.origin || '국내산(한우)',
-        grade: it.grade || '-',
-        storage: it.storage || '냉장',
-        traceNo: it.traceNo || '',
-        weightKg: it.weightKg > 0 ? String(it.weightKg) : '',
-        unitPrice: it.unitPrice > 0 ? formatNumber(it.unitPrice) : '',
-        amount: it.amount > 0 ? formatNumber(it.amount) : '',
-      }))
+      stmt.items.length > 0
+        ? stmt.items.map((it) => ({
+            id: it.id || `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            itemName: it.itemName,
+            origin: it.origin || '국내산(한우)',
+            grade: it.grade || '-',
+            storage: it.storage || '냉장',
+            traceNo: it.traceNo || '',
+            weightKg: it.weightKg > 0 ? String(it.weightKg) : '',
+            unitPrice: it.unitPrice > 0 ? formatNumber(it.unitPrice) : '',
+            amount: it.amount > 0 ? formatNumber(it.amount) : '',
+          }))
+        : [createDraftRow('한우 사골', '-', '냉동')]
+    );
+    setPaidAmountInput(stmt.paidAmount && stmt.paidAmount > 0 ? formatNumber(stmt.paidAmount) : '');
+    setManualPrevBalanceInput(
+      stmt.prevBalance && stmt.prevBalance > 0 ? formatNumber(stmt.prevBalance) : ''
     );
     setMemo(stmt.memo || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -514,7 +600,9 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
 
   const handleDeleteStatement = async (id: string) => {
     if (!confirm('이 거래명세서를 삭제하시겠습니까?')) return;
-    const nextStatements = statements.filter((s) => s.id !== id);
+    const nextStatements = recalculateStatementBalances(
+      statements.filter((s) => s.id !== id)
+    );
     await saveAllToDb({
       supplier,
       buyer,
@@ -553,17 +641,25 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
 
   const summary = useMemo(() => {
     let totalAmount = 0;
+    let totalPaid = 0;
     let totalWeightKg = 0;
     filteredStatements.forEach((s) => {
       totalAmount += Number(s.totalAmount) || 0;
+      totalPaid += Number(s.paidAmount) || 0;
       totalWeightKg += Number(s.totalWeightKg) || 0;
     });
+    // 전체 최신 기준 현잔액 (필터된 최신 건 또는 전체 최신 건)
+    const latestStmt =
+      selectedMonth === 'all' ? statements[0] : filteredStatements[0];
+    const currentBalance = latestStmt ? Number(latestStmt.currentBalance) || 0 : 0;
     return {
       count: filteredStatements.length,
       totalWeightKg: Number(totalWeightKg.toFixed(1)),
       totalAmount,
+      totalPaid,
+      currentBalance,
     };
-  }, [filteredStatements]);
+  }, [filteredStatements, statements, selectedMonth]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -586,9 +682,15 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
     const softBg = isSupplierCopy ? '#fef2f2' : '#eff6ff';
     const titleText = isSupplierCopy ? '공급자 보관용' : '공급받는자 보관용';
 
-    // 깔끔한 인쇄 행 수 유지 (최소 5행, 많으면 그대로 표시)
-    const minRows = Math.max(5, stmt.items.length);
+    // 깔끔한 인쇄 행 수 유지 (A4 반쪽에 정산바 포함해 1장 딱 맞춤)
+    const minRows = Math.max(4, stmt.items.length);
     const emptyRowsCount = Math.max(0, minRows - stmt.items.length);
+    const prevBal = Number(stmt.prevBalance) || 0;
+    const paidAmt = Number(stmt.paidAmount) || 0;
+    const currBal =
+      stmt.currentBalance !== undefined
+        ? Number(stmt.currentBalance)
+        : prevBal + (Number(stmt.totalAmount) || 0) - paidAmt;
 
     return (
       <div
@@ -956,19 +1058,85 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
               </tr>
             </tbody>
           </table>
+
+          {/* 누계 정산 4칸 (전잔액 · 당일 합계 · 입금액 · 현잔액) */}
+          <table
+            className="w-full border-collapse text-[9.5px] tabular-nums mt-1.5"
+            style={{ border: `1px solid ${borderColor}` }}
+          >
+            <tbody>
+              <tr>
+                <th
+                  className="py-1 px-1.5 font-bold text-center w-[12%]"
+                  style={{ backgroundColor: softBg, color: borderColor, borderRight: '1px solid #e5e7eb' }}
+                >
+                  전잔액
+                </th>
+                <td
+                  className="py-1 px-2 text-right font-bold text-gray-800 w-[13%]"
+                  style={{ borderRight: `1px solid ${borderColor}` }}
+                >
+                  {formatNumber(prevBal)}원
+                </td>
+                <th
+                  className="py-1 px-1.5 font-bold text-center w-[12%]"
+                  style={{ backgroundColor: softBg, color: borderColor, borderRight: '1px solid #e5e7eb' }}
+                >
+                  당일합계
+                </th>
+                <td
+                  className="py-1 px-2 text-right font-bold text-gray-900 w-[13%]"
+                  style={{ borderRight: `1px solid ${borderColor}` }}
+                >
+                  {formatNumber(stmt.totalAmount)}원
+                </td>
+                <th
+                  className="py-1 px-1.5 font-bold text-center w-[12%]"
+                  style={{ backgroundColor: softBg, color: borderColor, borderRight: '1px solid #e5e7eb' }}
+                >
+                  입금액
+                </th>
+                <td
+                  className="py-1 px-2 text-right font-bold text-blue-700 w-[13%]"
+                  style={{ borderRight: `1px solid ${borderColor}` }}
+                >
+                  {formatNumber(paidAmt)}원
+                </td>
+                <th
+                  className="py-1 px-1.5 font-bold text-center w-[12%]"
+                  style={{ backgroundColor: softBg, color: borderColor, borderRight: '1px solid #e5e7eb' }}
+                >
+                  현잔액
+                </th>
+                <td
+                  className="py-1 px-2 text-right font-extrabold w-[13%]"
+                  style={{ color: borderColor }}
+                >
+                  {formatNumber(currBal)}원
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
 
-        {/* 하단 비고 + 인수 확인란 */}
-        <div className="mt-1.5 pt-1 flex items-center justify-between gap-2 text-[9px] text-gray-500">
-          <div className="truncate">
-            {stmt.memo ? (
-              <span className="text-gray-700 font-medium">비고: {stmt.memo}</span>
-            ) : (
-              <span>축산물 위생관리법·이력법·원산지표시법 거래 증빙 (보관의무 6개월~1년 이상)</span>
-            )}
-          </div>
-          <div className="whitespace-nowrap shrink-0 text-gray-700 font-semibold">
-            인수자 확인: _______________ (서명)
+        {/* 하단 입금계좌 + 비고 + 인수 확인란 */}
+        <div className="mt-1.5 pt-1 space-y-0.5 text-[9px] text-gray-500">
+          {(stmt.supplier.bankAccount || supplier.bankAccount) && (
+            <div className="text-[9.5px] font-bold text-gray-800 tabular-nums">
+              입금계좌: {stmt.supplier.bankAccount || supplier.bankAccount}
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <div className="truncate">
+              {stmt.memo ? (
+                <span className="text-gray-700 font-medium">비고: {stmt.memo}</span>
+              ) : (
+                <span>축산물 위생관리법·이력법·원산지표시법 거래 증빙 (보관의무 6개월~1년 이상)</span>
+              )}
+            </div>
+            <div className="whitespace-nowrap shrink-0 text-gray-700 font-semibold">
+              인수자 확인: _______________ (서명)
+            </div>
           </div>
         </div>
       </div>
@@ -1118,6 +1286,15 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
                     className="h-8 px-2.5 border border-gray-200 rounded-lg text-xs"
                   />
                 </div>
+                <input
+                  type="text"
+                  value={editSupplier.bankAccount || ''}
+                  onChange={(e) =>
+                    setEditSupplier({ ...editSupplier, bankAccount: e.target.value })
+                  }
+                  placeholder="입금계좌 (예: 기업은행 000-000000-00-000 옛날정육점)"
+                  className="w-full h-8 px-2.5 border border-gray-200 rounded-lg text-xs font-semibold tabular-nums"
+                />
               </div>
 
               {/* 공급받는자 */}
@@ -1221,10 +1398,15 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
           </form>
         )}
 
-        {/* 상단 핵심 3칸 (파스텔 틴트) */}
-        <div className="grid grid-cols-3 divide-x divide-gray-100">
+        {/* 상단 핵심 4칸 (파스텔 틴트 · 누계 잔액 한눈에 확인) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-gray-100">
           <div className="px-4 sm:px-5 py-3.5 bg-amber-50/50">
-            <div className="text-xs font-bold text-amber-800">발행 건수</div>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-bold text-amber-800">발행 건수</span>
+              <span className="text-[11px] font-semibold text-amber-700/80 tabular-nums">
+                {summary.totalWeightKg}kg
+              </span>
+            </div>
             <div className="mt-1 text-xl sm:text-2xl font-extrabold text-amber-950 tabular-nums">
               {summary.count}
               <span className="text-xs font-semibold text-amber-700/80 ml-0.5">건</span>
@@ -1232,18 +1414,26 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
           </div>
 
           <div className="px-4 sm:px-5 py-3.5 bg-sky-50/45">
-            <div className="text-xs font-bold text-sky-800">총 거래 중량</div>
+            <div className="text-xs font-bold text-sky-800">총 거래 금액</div>
             <div className="mt-1 text-xl sm:text-2xl font-extrabold text-sky-950 tabular-nums">
-              {summary.totalWeightKg}
-              <span className="text-xs font-semibold text-sky-700/80 ml-0.5">kg</span>
+              {formatNumber(summary.totalAmount)}
+              <span className="text-xs font-semibold text-sky-700/80 ml-0.5">원</span>
             </div>
           </div>
 
-          <div className="px-4 sm:px-5 py-3.5 bg-emerald-50/55">
-            <div className="text-xs font-bold text-emerald-800">총 거래 금액 (면세)</div>
+          <div className="px-4 sm:px-5 py-3.5 bg-emerald-50/50">
+            <div className="text-xs font-bold text-emerald-800">총 입금액</div>
             <div className="mt-1 text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums">
-              {formatNumber(summary.totalAmount)}
+              {formatNumber(summary.totalPaid)}
               <span className="text-xs font-semibold text-emerald-600/80 ml-0.5">원</span>
+            </div>
+          </div>
+
+          <div className="px-4 sm:px-5 py-3.5 bg-rose-50/50">
+            <div className="text-xs font-bold text-rose-800">현재 잔액 (현잔액)</div>
+            <div className="mt-1 text-xl sm:text-2xl font-extrabold text-rose-700 tabular-nums">
+              {formatNumber(summary.currentBalance)}
+              <span className="text-xs font-semibold text-rose-500 ml-0.5">원</span>
             </div>
           </div>
         </div>
@@ -1473,8 +1663,63 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
             ))}
           </div>
 
-          {/* 비고 + 합계 + 저장/바로인쇄 */}
-          <div className="pt-2 space-y-3">
+          {/* 잔액 정산 4칸 (전잔액 · 당일 합계 · 입금액 · 현잔액) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3.5 rounded-xl bg-gray-50 border border-gray-200">
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">
+                전잔액 {!priorBalanceInfo.hasPrior && '(초기 이월 입력)'}
+              </label>
+              {priorBalanceInfo.hasPrior ? (
+                <div className="h-9 px-2.5 rounded-lg bg-white border border-gray-200 flex items-center justify-end text-sm font-bold text-gray-800 tabular-nums">
+                  {formatNumber(draftTotals.prevBalance)}원
+                </div>
+              ) : (
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={manualPrevBalanceInput}
+                  onChange={(e) => setManualPrevBalanceInput(formatAmountInput(e.target.value))}
+                  placeholder="0"
+                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 outline-none focus:border-gray-900"
+                />
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">
+                당일 합계 ({draftTotals.totalWeightKg}kg)
+              </label>
+              <div className="h-9 px-2.5 rounded-lg bg-white border border-gray-200 flex items-center justify-end text-sm font-bold text-gray-900 tabular-nums">
+                {formatNumber(draftTotals.totalAmount)}원
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-emerald-800 mb-1">
+                입금액 (원 · 선택)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={paidAmountInput}
+                onChange={(e) => setPaidAmountInput(formatAmountInput(e.target.value))}
+                placeholder="0"
+                className="w-full h-9 px-2.5 bg-white border border-emerald-300 rounded-lg text-sm font-extrabold text-right tabular-nums text-emerald-700 outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-rose-700 mb-1">
+                현잔액 (자동 누계)
+              </label>
+              <div className="h-9 px-2.5 rounded-lg bg-rose-50/70 border border-rose-200 flex items-center justify-end text-sm font-extrabold text-rose-700 tabular-nums">
+                {formatNumber(draftTotals.currentBalance)}원
+              </div>
+            </div>
+          </div>
+
+          {/* 비고 + 저장/바로인쇄 */}
+          <div className="space-y-3">
             <input
               type="text"
               value={memo}
@@ -1484,13 +1729,13 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
             />
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <div className="text-sm tabular-nums">
-                <span className="text-gray-500 mr-2">총 {draftTotals.totalWeightKg}kg</span>
-                <span className="text-gray-400 mr-2">·</span>
-                <strong className="text-lg font-extrabold text-emerald-700">
-                  합계 {formatNumber(draftTotals.totalAmount)}원
-                </strong>
-                <span className="text-xs text-gray-400 ml-1.5">(면세)</span>
+              <div className="text-xs sm:text-sm text-gray-500 tabular-nums">
+                전잔액 {formatNumber(draftTotals.prevBalance)}원 + 당일{' '}
+                <strong className="text-gray-900">{formatNumber(draftTotals.totalAmount)}원</strong>{' '}
+                − 입금{' '}
+                <strong className="text-emerald-700">{formatNumber(draftTotals.paidAmount)}원</strong>{' '}
+                = 현잔액{' '}
+                <strong className="text-rose-700">{formatNumber(draftTotals.currentBalance)}원</strong>
               </div>
 
               <div className="flex items-center gap-2">
@@ -1552,11 +1797,18 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
                       <span className="text-[11px] font-mono text-gray-400">
                         {stmt.statementNo}
                       </span>
-                      <span className="text-xs font-semibold text-gray-600">
-                        {stmt.totalWeightKg}kg
-                      </span>
-                      <span className="text-xs sm:text-sm font-extrabold text-emerald-700">
-                        {formatNumber(stmt.totalAmount)}원
+                      {stmt.totalAmount > 0 && (
+                        <span className="text-xs font-bold text-gray-900">
+                          당일 {formatNumber(stmt.totalAmount)}원
+                        </span>
+                      )}
+                      {(stmt.paidAmount || 0) > 0 && (
+                        <span className="text-xs font-bold text-emerald-700">
+                          입금 {formatNumber(stmt.paidAmount || 0)}원
+                        </span>
+                      )}
+                      <span className="text-xs font-extrabold text-rose-700">
+                        현잔액 {formatNumber(stmt.currentBalance || 0)}원
                       </span>
                     </div>
 
