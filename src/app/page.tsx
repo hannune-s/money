@@ -141,19 +141,37 @@ export default function FinancesDashboardPage() {
     }
   };
 
-  const currentMonth = targetDate.slice(0, 7);
+  const todayMonth = targetDate.slice(0, 7);
+  const [selectedGomtangMonth, setSelectedGomtangMonth] = useState<string>(todayMonth);
+
+  const availableGomtangMonths = useMemo(() => {
+    const set = new Set<string>([todayMonth]);
+    gomtangRecords.forEach((r) => {
+      if (r.date && r.date.length >= 7) set.add(r.date.slice(0, 7));
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [gomtangRecords, todayMonth]);
+
+  const currentMonth = selectedGomtangMonth;
   const currentMonthLabel =
-    currentMonth.length === 7 ? `${Number(currentMonth.split('-')[1])}월` : '이번 달';
+    currentMonth === 'all'
+      ? '전체'
+      : currentMonth.length === 7
+      ? `${Number(currentMonth.split('-')[1])}월`
+      : '이번 달';
 
   const gomtangMonthRecords = useMemo(() => {
-    return gomtangRecords
-      .filter((r) => r.date.startsWith(currentMonth))
-      .sort((a, b) => b.date.localeCompare(a.date));
+    const filtered =
+      currentMonth === 'all'
+        ? gomtangRecords
+        : gomtangRecords.filter((r) => r.date.startsWith(currentMonth));
+    return [...filtered].sort((a, b) => b.date.localeCompare(a.date));
   }, [gomtangRecords, currentMonth]);
 
   const gomtangTodayRecord = useMemo(() => {
+    if (currentMonth !== todayMonth) return null;
     return gomtangRecords.find((r) => r.date === targetDate) || null;
-  }, [gomtangRecords, targetDate]);
+  }, [gomtangRecords, targetDate, currentMonth, todayMonth]);
 
   const gomtangSummary = useMemo(() => {
     let totalBoneKg = 0;
@@ -311,21 +329,41 @@ export default function FinancesDashboardPage() {
                   곰탕매출
                 </h2>
                 <span className="text-xs font-semibold text-gray-400">
-                  {currentMonth.split('-')[0]}년 {currentMonthLabel} 계산서 누계
+                  {currentMonth === 'all'
+                    ? '전체 누적 합계'
+                    : `${currentMonth.split('-')[0]}년 ${currentMonthLabel} 계산서 누계`}
                 </span>
               </div>
 
-              {gomtangSummary.count > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setIsGomtangHistoryOpen((prev) => !prev)}
-                  className="text-xs font-semibold text-gray-600 hover:text-gray-900 px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 transition-colors whitespace-nowrap"
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={selectedGomtangMonth}
+                  onChange={(e) => {
+                    setSelectedGomtangMonth(e.target.value);
+                    setGomtangPage(1);
+                  }}
+                  className="text-xs font-semibold text-gray-700 px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 outline-none cursor-pointer"
                 >
-                  {isGomtangHistoryOpen
-                    ? '일별 내역 닫기'
-                    : `일별 내역 (${gomtangSummary.count}건)`}
-                </button>
-              )}
+                  {availableGomtangMonths.map((m) => (
+                    <option key={m} value={m}>
+                      {m.split('-')[0]}년 {Number(m.split('-')[1])}월
+                    </option>
+                  ))}
+                  <option value="all">전체 누계</option>
+                </select>
+
+                {gomtangSummary.count > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsGomtangHistoryOpen((prev) => !prev)}
+                    className="text-xs font-semibold text-gray-600 hover:text-gray-900 px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 transition-colors whitespace-nowrap"
+                  >
+                    {isGomtangHistoryOpen
+                      ? '일별 내역 닫기'
+                      : `일별 내역 (${gomtangSummary.count}건)`}
+                  </button>
+                )}
+              </div>
             </div>
 
             {gomtangTodayRecord && (
