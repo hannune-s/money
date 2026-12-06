@@ -435,6 +435,13 @@ export default function LedgerViewPage() {
             >
               <span>본점업무일지</span>
             </a>
+
+            <a
+              href="/admin?menu=hq_statement"
+              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-bold text-sm bg-white text-stone-800 border border-stone-200/70 hover:bg-stone-50 transition-colors whitespace-nowrap"
+            >
+              <span>거래명세서 발행</span>
+            </a>
           </div>
 
           <a
