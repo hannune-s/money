@@ -1891,7 +1891,7 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
 
       {/* ==================== 4. A4 반반 절취 인쇄 미리보기 모달 ==================== */}
       {previewStatement && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-6 overflow-y-auto print:bg-white print:p-0 print:block">
+        <div className="hq-statement-print-modal fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-6 overflow-y-auto print:static print:bg-white print:p-0 print:block">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-[820px] max-h-[92vh] flex flex-col overflow-hidden print:shadow-none print:rounded-none print:max-w-none print:max-h-none print:overflow-visible">
             {/* 모달 상단 버튼 바 (인쇄 시 숨김) */}
             <div className="px-5 py-3.5 border-b border-gray-200 flex items-center justify-between gap-2 bg-gray-50 print:hidden">
@@ -1945,7 +1945,17 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
             @media print {
               @page {
                 size: A4 portrait;
-                margin: 7mm 8mm;
+                margin: 8mm;
+              }
+              html,
+              body {
+                width: 100% !important;
+                height: 277mm !important;
+                max-height: 277mm !important;
+                overflow: hidden !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
               }
               body * {
                 visibility: hidden !important;
@@ -1956,26 +1966,41 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
               }
+              .hq-statement-print-modal {
+                position: static !important;
+                inset: auto !important;
+                overflow: visible !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: #ffffff !important;
+              }
               .hq-statement-print-sheet {
-                position: fixed !important;
+                position: absolute !important;
                 left: 0 !important;
                 top: 0 !important;
                 width: 100% !important;
-                height: 280mm !important;
+                height: 275mm !important;
+                max-height: 275mm !important;
+                overflow: hidden !important;
                 background: #ffffff !important;
                 display: flex !important;
                 flex-direction: column !important;
                 justify-content: space-between !important;
+                box-sizing: border-box !important;
                 padding: 0 !important;
                 margin: 0 !important;
+                break-inside: avoid !important;
+                page-break-after: avoid !important;
               }
               .hq-statement-half {
                 flex: 1 1 0% !important;
                 display: flex !important;
+                min-height: 0 !important;
               }
               .hq-statement-half > div {
                 width: 100% !important;
                 height: 100% !important;
+                box-sizing: border-box !important;
               }
             }
           `}</style>
