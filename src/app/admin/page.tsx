@@ -18,6 +18,7 @@ import HqLedgerSection from '@/components/HqLedgerSection';
 import HqSalesSection, { HQ_SALES_STORAGE_DATE } from '@/components/HqSalesSection';
 import HqWorkLogSection, { HQ_WORKLOG_STORAGE_DATE } from '@/components/HqWorkLogSection';
 import DailyDiarySection, { DIARY_STORAGE_DATE } from '@/components/DailyDiarySection';
+import GomtangSupplySection from '@/components/GomtangSupplySection';
 
 interface AlbaRecord {
   id: string;
@@ -2131,6 +2132,12 @@ export default function FinancesAdminPage() {
                 </form>
               )}
             </div>
+
+            {/* [곰탕매출] 곰탕가게 납품(사골/고기) 일별 기록 및 월 계산서 누계 관리 */}
+            <GomtangSupplySection
+              targetDate={targetDate}
+              onSelectDate={(d) => setTargetDate(d)}
+            />
 
             {/* [고정 전달사항] 날짜가 바뀌어도 유지되는 미해결·상시 확인 메모 */}
             <div className="bg-orange-50/90 rounded-2xl shadow-sm border border-orange-200 p-4 sm:p-5">

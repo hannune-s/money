@@ -1,7 +1,11 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
+import {
+  GOMTANG_SUPPLY_STORAGE_DATE,
+  GomtangSupplyEntry,
+} from '@/components/GomtangSupplySection';
 
 const QUICK_LINKS_STORAGE_DATE = '1970-01-08';
 const PINNED_MEMO_STORAGE_DATE = '1970-01-09';
@@ -45,6 +49,9 @@ export default function FinancesDashboardPage() {
   const [data, setData] = useState<any>(null);
   const [quickLinks, setQuickLinks] = useState<QuickLinkItem[]>([]);
   const [pinnedMemo, setPinnedMemo] = useState('');
+  const [gomtangRecords, setGomtangRecords] = useState<GomtangSupplyEntry[]>([]);
+  const [isGomtangHistoryOpen, setIsGomtangHistoryOpen] = useState(false);
+  const [gomtangPage, setGomtangPage] = useState(1);
   const [loading, setLoading] = useState(true);
   
   const getKstDate = () => {
@@ -109,6 +116,74 @@ export default function FinancesDashboardPage() {
     }
   };
 
+  const loadGomtangSupply = async () => {
+    try {
+      const local = localStorage.getItem('money_gomtang_supply_data');
+      if (local) {
+        const parsed = JSON.parse(local);
+        if (Array.isArray(parsed)) setGomtangRecords(parsed);
+      }
+      const { data: gsData } = await supabase
+        .from('money_finances')
+        .select('memo')
+        .eq('target_date', GOMTANG_SUPPLY_STORAGE_DATE)
+        .maybeSingle();
+
+      if (gsData?.memo) {
+        const parsed = JSON.parse(gsData.memo);
+        if (Array.isArray(parsed)) {
+          setGomtangRecords(parsed);
+          localStorage.setItem('money_gomtang_supply_data', JSON.stringify(parsed));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const currentMonth = targetDate.slice(0, 7);
+  const currentMonthLabel =
+    currentMonth.length === 7 ? `${Number(currentMonth.split('-')[1])}월` : '이번 달';
+
+  const gomtangMonthRecords = useMemo(() => {
+    return gomtangRecords
+      .filter((r) => r.date.startsWith(currentMonth))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [gomtangRecords, currentMonth]);
+
+  const gomtangTodayRecord = useMemo(() => {
+    return gomtangRecords.find((r) => r.date === targetDate) || null;
+  }, [gomtangRecords, targetDate]);
+
+  const gomtangSummary = useMemo(() => {
+    let totalBoneKg = 0;
+    let totalBoneAmount = 0;
+    let totalMeatKg = 0;
+    let totalMeatAmount = 0;
+    gomtangMonthRecords.forEach((r) => {
+      totalBoneKg += Number(r.boneKg) || 0;
+      totalBoneAmount += Number(r.boneAmount) || 0;
+      totalMeatKg += Number(r.meatKg) || 0;
+      totalMeatAmount += Number(r.meatAmount) || 0;
+    });
+    return {
+      totalBoneKg: Number(totalBoneKg.toFixed(1)),
+      totalBoneAmount,
+      totalMeatKg: Number(totalMeatKg.toFixed(1)),
+      totalMeatAmount,
+      totalAmount: totalBoneAmount + totalMeatAmount,
+      count: gomtangMonthRecords.length,
+    };
+  }, [gomtangMonthRecords]);
+
+  const GOMTANG_PAGE_SIZE = 5;
+  const gomtangTotalPages = Math.max(1, Math.ceil(gomtangMonthRecords.length / GOMTANG_PAGE_SIZE));
+  const safeGomtangPage = Math.min(gomtangPage, gomtangTotalPages);
+  const paginatedGomtangRecords = useMemo(() => {
+    const start = (safeGomtangPage - 1) * GOMTANG_PAGE_SIZE;
+    return gomtangMonthRecords.slice(start, start + GOMTANG_PAGE_SIZE);
+  }, [gomtangMonthRecords, safeGomtangPage]);
+
   const loadDashboard = async () => {
     try {
       const { data: financeData, error } = await supabase
@@ -161,6 +236,7 @@ export default function FinancesDashboardPage() {
     loadDashboard();
     loadQuickLinks();
     loadPinnedMemo();
+    loadGomtangSupply();
 
     // 실시간 구독
     const channel = supabase
@@ -176,6 +252,8 @@ export default function FinancesDashboardPage() {
             loadQuickLinks();
           } else if (changedDate === PINNED_MEMO_STORAGE_DATE) {
             loadPinnedMemo();
+          } else if (changedDate === GOMTANG_SUPPLY_STORAGE_DATE) {
+            loadGomtangSupply();
           }
         }
       )
@@ -225,6 +303,189 @@ export default function FinancesDashboardPage() {
         </div>
 
         <div className="p-6 sm:p-8">
+          {/* 곰탕매출 요약 카드 (읽기 전용 · 월 계산서 누계) */}
+          <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden mb-6 shadow-2xs">
+            <div className="px-4 sm:px-5 py-3 border-b border-gray-100 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm sm:text-base font-bold text-gray-900 tracking-tight">
+                  곰탕매출
+                </h2>
+                <span className="text-xs font-semibold text-gray-400">
+                  {currentMonth.split('-')[0]}년 {currentMonthLabel} 계산서 누계
+                </span>
+              </div>
+
+              {gomtangSummary.count > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsGomtangHistoryOpen((prev) => !prev)}
+                  className="text-xs font-semibold text-gray-600 hover:text-gray-900 px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 transition-colors whitespace-nowrap"
+                >
+                  {isGomtangHistoryOpen
+                    ? '일별 내역 닫기'
+                    : `일별 내역 (${gomtangSummary.count}건)`}
+                </button>
+              )}
+            </div>
+
+            {gomtangTodayRecord && (
+              <div className="px-4 sm:px-5 py-2.5 bg-gray-50/80 border-b border-gray-100 flex items-center justify-between gap-2 flex-wrap text-xs tabular-nums">
+                <div className="flex items-center gap-2.5 flex-wrap text-gray-600">
+                  <span className="font-bold text-gray-900">
+                    오늘 ({targetDate.slice(5)})
+                  </span>
+                  {(gomtangTodayRecord.boneAmount > 0 || gomtangTodayRecord.boneKg > 0) && (
+                    <span>
+                      사골 {gomtangTodayRecord.boneKg}kg{' '}
+                      <strong className="text-amber-900">
+                        {formatNumber(gomtangTodayRecord.boneAmount)}원
+                      </strong>
+                    </span>
+                  )}
+                  {(gomtangTodayRecord.meatAmount > 0 || gomtangTodayRecord.meatKg > 0) && (
+                    <span>
+                      고기 {gomtangTodayRecord.meatKg}kg{' '}
+                      <strong className="text-rose-800">
+                        {formatNumber(gomtangTodayRecord.meatAmount)}원
+                      </strong>
+                    </span>
+                  )}
+                </div>
+                <span className="font-bold text-gray-900">
+                  일 합계{' '}
+                  {formatNumber(
+                    (gomtangTodayRecord.boneAmount || 0) + (gomtangTodayRecord.meatAmount || 0)
+                  )}
+                  원
+                </span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-100">
+              <div className="px-4 sm:px-5 py-3.5 bg-amber-50/50">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-amber-800">사골 누계</span>
+                  <span className="text-[11px] font-semibold text-amber-700/80 tabular-nums">
+                    {gomtangSummary.totalBoneKg}kg
+                  </span>
+                </div>
+                <div className="mt-1 text-lg sm:text-xl font-extrabold text-amber-950 tabular-nums">
+                  {formatNumber(gomtangSummary.totalBoneAmount)}
+                  <span className="text-xs font-semibold text-amber-700/80 ml-0.5">원</span>
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-3.5 bg-rose-50/45">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-rose-800">고기 누계</span>
+                  <span className="text-[11px] font-semibold text-rose-700/80 tabular-nums">
+                    {gomtangSummary.totalMeatKg}kg
+                  </span>
+                </div>
+                <div className="mt-1 text-lg sm:text-xl font-extrabold text-rose-950 tabular-nums">
+                  {formatNumber(gomtangSummary.totalMeatAmount)}
+                  <span className="text-xs font-semibold text-rose-700/80 ml-0.5">원</span>
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-3.5 bg-emerald-50/55">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-emerald-800">
+                    {currentMonthLabel} 누계 합계
+                  </span>
+                  <span className="text-[11px] font-semibold text-emerald-700/80 tabular-nums">
+                    {gomtangSummary.count}건
+                  </span>
+                </div>
+                <div className="mt-1 text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
+                  {formatNumber(gomtangSummary.totalAmount)}
+                  <span className="text-xs font-semibold text-emerald-600/80 ml-0.5">원</span>
+                </div>
+              </div>
+            </div>
+
+            {isGomtangHistoryOpen && gomtangMonthRecords.length > 0 && (
+              <div className="border-t border-gray-100 bg-gray-50/50 p-4 space-y-2.5">
+                <div className="overflow-x-auto bg-white border border-gray-200 rounded-xl">
+                  <table className="w-full text-xs text-left tabular-nums">
+                    <thead className="bg-gray-50 text-gray-500 border-b border-gray-100">
+                      <tr>
+                        <th className="py-2 pl-3.5 pr-2 font-semibold">날짜</th>
+                        <th className="py-2 px-2 font-semibold text-right">사골</th>
+                        <th className="py-2 px-2 font-semibold text-right">고기</th>
+                        <th className="py-2 pl-2 pr-3.5 font-semibold text-right">합계</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {paginatedGomtangRecords.map((r) => (
+                        <tr key={r.date}>
+                          <td className="py-2.5 pl-3.5 pr-2 font-bold text-gray-900 whitespace-nowrap">
+                            {r.date}
+                          </td>
+                          <td className="py-2.5 px-2 text-right text-gray-700 whitespace-nowrap">
+                            {r.boneAmount > 0 || r.boneKg > 0 ? (
+                              <>
+                                <span className="text-gray-400 mr-1">{r.boneKg}kg</span>
+                                <span className="font-semibold">
+                                  {formatNumber(r.boneAmount)}원
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-gray-300">-</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 text-right text-gray-700 whitespace-nowrap">
+                            {r.meatAmount > 0 || r.meatKg > 0 ? (
+                              <>
+                                <span className="text-gray-400 mr-1">{r.meatKg}kg</span>
+                                <span className="font-semibold">
+                                  {formatNumber(r.meatAmount)}원
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-gray-300">-</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 pl-2 pr-3.5 text-right font-bold text-emerald-700 whitespace-nowrap">
+                            {formatNumber((r.boneAmount || 0) + (r.meatAmount || 0))}원
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {gomtangTotalPages > 1 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-gray-400 tabular-nums">
+                      {safeGomtangPage} / {gomtangTotalPages} 페이지
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={safeGomtangPage <= 1}
+                        onClick={() => setGomtangPage((p) => Math.max(1, p - 1))}
+                        className="px-2.5 h-7 rounded-md text-xs font-semibold border border-gray-200 bg-white disabled:opacity-35"
+                      >
+                        이전
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safeGomtangPage >= gomtangTotalPages}
+                        onClick={() =>
+                          setGomtangPage((p) => Math.min(gomtangTotalPages, p + 1))
+                        }
+                        className="px-2.5 h-7 rounded-md text-xs font-semibold border border-gray-200 bg-white disabled:opacity-35"
+                      >
+                        다음
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* 고정 전달사항 카드 (날짜와 무관하게 상시 표시) */}
           {pinnedMemo.trim() && (
             <div className="bg-orange-50/90 border border-orange-200 rounded-2xl p-5 sm:p-6 mb-6 shadow-sm">
