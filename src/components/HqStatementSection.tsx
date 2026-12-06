@@ -728,12 +728,12 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
             </div>
           </div>
 
-          {/* 공급자 / 공급받는자 사업자 정보 2단 표 */}
+          {/* 공급자 / 공급받는자 사업자 정보 2단 표 (공급자: 항상 레드 / 공급받는자: 항상 블루) */}
           <div className="grid grid-cols-2 gap-2 mb-2">
-            {/* 공급자 */}
+            {/* 공급자 (레드 고정) */}
             <table
               className="w-full border-collapse text-[9.5px]"
-              style={{ border: `1px solid ${borderColor}` }}
+              style={{ border: '1px solid #b91c1c' }}
             >
               <tbody>
                 <tr>
@@ -741,9 +741,9 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
                     rowSpan={4}
                     className="w-5 text-center font-bold px-0.5"
                     style={{
-                      backgroundColor: softBg,
-                      color: borderColor,
-                      borderRight: `1px solid ${borderColor}`,
+                      backgroundColor: '#fef2f2',
+                      color: '#b91c1c',
+                      borderRight: '1px solid #b91c1c',
                     }}
                   >
                     공<br />급<br />자
@@ -824,10 +824,10 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
               </tbody>
             </table>
 
-            {/* 공급받는자 */}
+            {/* 공급받는자 (블루 고정) */}
             <table
               className="w-full border-collapse text-[9.5px]"
-              style={{ border: `1px solid ${borderColor}` }}
+              style={{ border: '1px solid #1d4ed8' }}
             >
               <tbody>
                 <tr>
@@ -835,9 +835,9 @@ export default function HqStatementSection({ onCountChange }: HqStatementSection
                     rowSpan={4}
                     className="w-5 text-center font-bold px-0.5"
                     style={{
-                      backgroundColor: softBg,
-                      color: borderColor,
-                      borderRight: `1px solid ${borderColor}`,
+                      backgroundColor: '#eff6ff',
+                      color: '#1d4ed8',
+                      borderRight: '1px solid #1d4ed8',
                     }}
                   >
                     공<br />급<br />받<br />는<br />자
