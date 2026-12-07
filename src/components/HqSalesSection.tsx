@@ -18,6 +18,7 @@ export interface HqDailySaleEntry {
   unitPrice: number; // 실제 판매 단가 (정상가 또는 세일가)
   regularPrice?: number; // 원래 정상가
   isSalePrice?: boolean; // 세일가 적용 여부
+  producedQty?: number; // 당일 실제 생산(만든) 수량 (팩)
   soldQty: number;
   wasteQty: number;
 }
@@ -46,7 +47,9 @@ export interface HqBrewBatch {
   boneWeightKg: number; // 투입 중량 (kg)
   boneCost: number; // 주재료 원가 (원)
   extraCost: number; // 추가 원가 (원)
-  items: HqBrewBatchItem[];
+  frozenPacks?: number; // 냉동 소분 큰 팩 수 (봉지/개)
+  estimatedPacks?: number; // 예상 판매 팩 수 (참고용)
+  items: HqBrewBatchItem[]; // (구버전 호환용)
   totalPacks: number;
   totalRevenue: number;
   totalCost: number;
@@ -110,8 +113,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   // 공통 기간 필터 (전체 누적 또는 월별)
   const [overviewMonth, setOverviewMonth] = useState<string>('all');
 
-  // 판매·폐기 입력 폼
+  // 일일 생산 · 판매 · 폐기 입력 폼
   const [saleDate, setSaleDate] = useState(getKstDate());
+  const [producedQtyMap, setProducedQtyMap] = useState<Record<string, string>>({});
   const [soldQtyMap, setSoldQtyMap] = useState<Record<string, string>>({});
   const [wasteQtyMap, setWasteQtyMap] = useState<Record<string, string>>({});
   const [unitPriceMap, setUnitPriceMap] = useState<Record<string, string>>({});
@@ -120,13 +124,14 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   const [filterLogDate, setFilterLogDate] = useState<string>('');
   const [salesPage, setSalesPage] = useState(1);
 
-  // 사골 · 고기 끓임 계산기 폼
+  // 사골 · 고기 끓임 · 원가 · 냉동 소분 폼
   const [brewType, setBrewType] = useState<BrewBatchType>('bone');
   const [brewDate, setBrewDate] = useState(getKstDate());
   const [boneWeightKg, setBoneWeightKg] = useState('3');
   const [boneCost, setBoneCost] = useState('');
   const [extraCost, setExtraCost] = useState('');
-  const [brewQtyMap, setBrewQtyMap] = useState<Record<string, string>>({});
+  const [frozenPacksInput, setFrozenPacksInput] = useState('');
+  const [estimatedPacksInput, setEstimatedPacksInput] = useState('');
   const [brewMemo, setBrewMemo] = useState('');
   const [editingBatchId, setEditingBatchId] = useState<string | null>(null);
   const [filterBrewType, setFilterBrewType] = useState<'all' | BrewBatchType>('all');
@@ -327,6 +332,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   const resetSaleForm = () => {
     setEditingLogId(null);
     setSaleDate(getKstDate());
+    setProducedQtyMap({});
     setSoldQtyMap({});
     setWasteQtyMap({});
     setUnitPriceMap({});
@@ -334,21 +340,24 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   };
 
   const saleFormPreview = useMemo(() => {
+    let producedPacks = 0;
     let soldPacks = 0;
     let wastePacks = 0;
     let revenue = 0;
     let wasteLoss = 0;
     menus.forEach((m) => {
+      const pq = parseInt(producedQtyMap[m.id] || '0', 10) || 0;
       const sq = parseInt(soldQtyMap[m.id] || '0', 10) || 0;
       const wq = parseInt(wasteQtyMap[m.id] || '0', 10) || 0;
       const appliedPrice = getAppliedUnitPrice(m);
+      producedPacks += pq;
       soldPacks += sq;
       wastePacks += wq;
       revenue += sq * appliedPrice;
       wasteLoss += wq * m.price;
     });
-    return { soldPacks, wastePacks, revenue, wasteLoss };
-  }, [menus, soldQtyMap, wasteQtyMap, unitPriceMap]);
+    return { producedPacks, soldPacks, wastePacks, revenue, wasteLoss };
+  }, [menus, producedQtyMap, soldQtyMap, wasteQtyMap, unitPriceMap]);
 
   const handleSaveSaleLog = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -362,14 +371,15 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
           unitPrice: appliedPrice,
           regularPrice: m.price,
           isSalePrice: isSale,
+          producedQty: Math.max(0, parseInt(producedQtyMap[m.id] || '0', 10) || 0),
           soldQty: Math.max(0, parseInt(soldQtyMap[m.id] || '0', 10) || 0),
           wasteQty: Math.max(0, parseInt(wasteQtyMap[m.id] || '0', 10) || 0),
         };
       })
-      .filter((it) => it.soldQty > 0 || it.wasteQty > 0);
+      .filter((it) => (it.producedQty || 0) > 0 || it.soldQty > 0 || it.wasteQty > 0);
 
     if (items.length === 0) {
-      alert('판매 수량 또는 폐기 수량을 1개 이상 입력해주세요.');
+      alert('생산, 판매, 또는 폐기 수량을 1개 이상 입력해주세요.');
       return;
     }
 
@@ -400,16 +410,19 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     setActiveTab('sales');
     setEditingLogId(log.id);
     setSaleDate(log.date);
+    const nextProd: Record<string, string> = {};
     const nextSold: Record<string, string> = {};
     const nextWaste: Record<string, string> = {};
     const nextPrice: Record<string, string> = {};
     log.items.forEach((it) => {
+      if ((it.producedQty || 0) > 0) nextProd[it.menuId] = String(it.producedQty);
       if (it.soldQty > 0) nextSold[it.menuId] = String(it.soldQty);
       if (it.wasteQty > 0) nextWaste[it.menuId] = String(it.wasteQty);
       if (typeof it.unitPrice === 'number') {
         nextPrice[it.menuId] = formatNumber(it.unitPrice);
       }
     });
+    setProducedQtyMap(nextProd);
     setSoldQtyMap(nextSold);
     setWasteQtyMap(nextWaste);
     setUnitPriceMap(nextPrice);
@@ -418,49 +431,38 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   };
 
   const handleDeleteSaleLog = async (id: string) => {
-    if (!confirm('이 판매·폐기 기록을 삭제하시겠습니까?')) return;
+    if (!confirm('이 일일 생산·판매·폐기 기록을 삭제하시겠습니까?')) return;
     const nextLogs = dailyLogs.filter((l) => l.id !== id);
     await saveAllToDb({ menus, dailyLogs: nextLogs, brewBatches });
     if (editingLogId === id) resetSaleForm();
   };
 
-  // ==================== 사골 끓임 수율 · 이익 계산기 로직 ====================
+  // ==================== 사골 · 고기 끓임 · 냉동 소분 · 원가 계산 로직 ====================
   const brewCalc = useMemo(() => {
     const kg = parseFloat(boneWeightKg) || 0;
     const bCost = parseNumber(boneCost);
     const eCost = parseNumber(extraCost);
     const totalCost = bCost + eCost;
+    const frozenPacks = Math.max(0, parseInt(frozenPacksInput || '0', 10) || 0);
+    const estimatedPacks = Math.max(0, parseInt(estimatedPacksInput || '0', 10) || 0);
 
-    let totalPacks = 0;
-    let totalRevenue = 0;
-    const items: HqBrewBatchItem[] = menus
-      .map((m) => {
-        const qty = Math.max(0, parseInt(brewQtyMap[m.id] || '0', 10) || 0);
-        totalPacks += qty;
-        totalRevenue += qty * m.price;
-        return { menuId: m.id, menuName: m.name, unitPrice: m.price, qty };
-      })
-      .filter((it) => it.qty > 0);
-
-    const netProfit = totalRevenue - totalCost;
-    const marginRate = totalRevenue > 0 ? Math.round((netProfit / totalRevenue) * 100) : 0;
-    const costPerPack = totalPacks > 0 ? Math.round(totalCost / totalPacks) : 0;
-    const packsPerKg = kg > 0 && totalPacks > 0 ? Number((totalPacks / kg).toFixed(1)) : 0;
+    const costPerFrozenPack = frozenPacks > 0 ? Math.round(totalCost / frozenPacks) : 0;
+    const costPerEstPack = estimatedPacks > 0 ? Math.round(totalCost / estimatedPacks) : 0;
+    const packsPerKg =
+      kg > 0 && estimatedPacks > 0 ? Number((estimatedPacks / kg).toFixed(1)) : 0;
 
     return {
       kg,
       bCost,
       eCost,
       totalCost,
-      totalPacks,
-      totalRevenue,
-      netProfit,
-      marginRate,
-      costPerPack,
+      frozenPacks,
+      estimatedPacks,
+      costPerFrozenPack,
+      costPerEstPack,
       packsPerKg,
-      items,
     };
-  }, [boneWeightKg, boneCost, extraCost, brewQtyMap, menus]);
+  }, [boneWeightKg, boneCost, extraCost, frozenPacksInput, estimatedPacksInput]);
 
   const resetBrewForm = (nextType: BrewBatchType = brewType) => {
     setEditingBatchId(null);
@@ -469,18 +471,15 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     setBoneWeightKg(nextType === 'meat' ? '1' : '3');
     setBoneCost('');
     setExtraCost('');
-    setBrewQtyMap({});
+    setFrozenPacksInput('');
+    setEstimatedPacksInput('');
     setBrewMemo('');
   };
 
   const handleSaveBrewBatch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (brewCalc.totalPacks <= 0) {
-      alert('생산된 수량(팩)을 1개 이상 입력해주세요.');
-      return;
-    }
-    if (brewCalc.totalCost <= 0) {
-      alert(`${brewType === 'meat' ? '고기' : '사골'} 원가(또는 추가 원가)를 입력해주세요.`);
+    if (brewCalc.totalCost <= 0 && brewCalc.kg <= 0 && brewCalc.frozenPacks <= 0) {
+      alert(`${brewType === 'meat' ? '고기' : '사골'} 중량 또는 원가를 입력해주세요.`);
       return;
     }
 
@@ -491,13 +490,15 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
       boneWeightKg: brewCalc.kg,
       boneCost: brewCalc.bCost,
       extraCost: brewCalc.eCost,
-      items: brewCalc.items,
-      totalPacks: brewCalc.totalPacks,
-      totalRevenue: brewCalc.totalRevenue,
+      frozenPacks: brewCalc.frozenPacks,
+      estimatedPacks: brewCalc.estimatedPacks,
+      items: [], // 실제 판매용 팩 생산은 매일 [일일 생산·판매·폐기]에서 별도 체크
+      totalPacks: brewCalc.estimatedPacks,
+      totalRevenue: 0,
       totalCost: brewCalc.totalCost,
-      netProfit: brewCalc.netProfit,
-      marginRate: brewCalc.marginRate,
-      costPerPack: brewCalc.costPerPack,
+      netProfit: 0,
+      marginRate: 0,
+      costPerPack: brewCalc.costPerEstPack,
       memo: brewMemo.trim(),
       createdAt: new Date().toISOString(),
     };
@@ -522,11 +523,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     setBoneWeightKg(batch.boneWeightKg ? String(batch.boneWeightKg) : '');
     setBoneCost(batch.boneCost ? formatNumber(batch.boneCost) : '');
     setExtraCost(batch.extraCost ? formatNumber(batch.extraCost) : '');
-    const nextQty: Record<string, string> = {};
-    (batch.items || []).forEach((it) => {
-      if (it.qty > 0) nextQty[it.menuId] = String(it.qty);
-    });
-    setBrewQtyMap(nextQty);
+    setFrozenPacksInput(batch.frozenPacks && batch.frozenPacks > 0 ? String(batch.frozenPacks) : '');
+    const est = batch.estimatedPacks ?? batch.totalPacks ?? 0;
+    setEstimatedPacksInput(est > 0 ? String(est) : '');
     setBrewMemo(batch.memo || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -572,20 +571,21 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
 
   const brewFilterSummary = useMemo(() => {
     let totalKg = 0;
-    let totalPacks = 0;
+    let totalFrozenPacks = 0;
+    let totalEstimatedPacks = 0;
     let totalCost = 0;
     filteredBrewBatches.forEach((b) => {
       totalKg += Number(b.boneWeightKg) || 0;
-      totalPacks += Number(b.totalPacks) || 0;
+      totalFrozenPacks += Number(b.frozenPacks) || 0;
+      totalEstimatedPacks += Number(b.estimatedPacks ?? b.totalPacks) || 0;
       totalCost += Number(b.totalCost) || 0;
     });
-    const avgCostPerPack = totalPacks > 0 ? Math.round(totalCost / totalPacks) : 0;
     return {
       count: filteredBrewBatches.length,
       totalKg: Number(totalKg.toFixed(1)),
-      totalPacks,
+      totalFrozenPacks,
+      totalEstimatedPacks,
       totalCost,
-      avgCostPerPack,
     };
   }, [filteredBrewBatches]);
 
@@ -646,6 +646,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     });
 
     let totalProducedPacks = 0;
+    let totalFrozenPacks = 0;
     let totalBoneKg = 0;
     let totalMeatKg = 0;
     let boneBatchCount = 0;
@@ -653,7 +654,6 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     let totalBrewCost = 0;
 
     targetBatches.forEach((b) => {
-      totalProducedPacks += Number(b.totalPacks) || 0;
       const kg = Number(b.boneWeightKg) || 0;
       if (b.brewType === 'meat') {
         totalMeatKg += kg;
@@ -662,9 +662,13 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
         totalBoneKg += kg;
         boneBatchCount += 1;
       }
+      totalFrozenPacks += Number(b.frozenPacks) || 0;
       totalBrewCost += Number(b.totalCost) || 0;
+      // 구버전 끓임 기록에 메뉴별 생산 수량이 들어있던 경우 호환 합산
       (b.items || []).forEach((it) => {
         const qty = Number(it.qty) || 0;
+        if (qty <= 0) return;
+        totalProducedPacks += qty;
         if (!perMenu[it.menuId]) {
           perMenu[it.menuId] = {
             menuId: it.menuId,
@@ -688,6 +692,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
 
     targetLogs.forEach((log) => {
       (log.items || []).forEach((it) => {
+        const pq = Number(it.producedQty) || 0;
         const sq = Number(it.soldQty) || 0;
         const wq = Number(it.wasteQty) || 0;
         const price = Number(it.unitPrice) || 0;
@@ -704,11 +709,13 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
             wasteLoss: 0,
           };
         }
+        perMenu[it.menuId].producedQty += pq;
         perMenu[it.menuId].soldQty += sq;
         perMenu[it.menuId].wasteQty += wq;
         perMenu[it.menuId].salesRevenue += sq * price;
         perMenu[it.menuId].wasteLoss += wq * wastePrice;
 
+        totalProducedPacks += pq;
         totalSoldPacks += sq;
         totalWastePacks += wq;
         totalSalesRevenue += sq * price;
@@ -732,6 +739,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
       boneBatchCount,
       meatBatchCount,
       totalProducedPacks,
+      totalFrozenPacks,
       totalBoneKg: Number(totalBoneKg.toFixed(1)),
       totalMeatKg: Number(totalMeatKg.toFixed(1)),
       totalBrewCost,
@@ -956,9 +964,16 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 사골 {overviewSummary.totalBoneKg}kg · 고기 {overviewSummary.totalMeatKg}kg
               </span>
             </div>
-            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-amber-950 tabular-nums tracking-tight">
-              {formatNumber(overviewSummary.totalProducedPacks)}
-              <span className="text-sm font-semibold text-amber-700/80 ml-0.5">팩</span>
+            <div className="mt-2 flex items-baseline gap-2 tabular-nums">
+              <span className="text-2xl sm:text-3xl font-extrabold text-amber-950 tracking-tight">
+                {formatNumber(overviewSummary.totalProducedPacks)}
+                <span className="text-sm font-semibold text-amber-700/80 ml-0.5">팩</span>
+              </span>
+              {overviewSummary.totalFrozenPacks > 0 && (
+                <span className="text-xs font-semibold text-amber-700/80">
+                  큰팩 {formatNumber(overviewSummary.totalFrozenPacks)}개
+                </span>
+              )}
             </div>
             <div className="mt-1 text-xs font-medium text-amber-800/80 tabular-nums">
               원가 {formatNumber(overviewSummary.totalBrewCost)}원 ({overviewSummary.batchCount}회)
@@ -1081,7 +1096,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
         </div>
       </section>
 
-      {/* ==================== 2. 탭 전환 바 (판매·폐기 / 사골 끓임) ==================== */}
+      {/* ==================== 2. 탭 전환 바 (일일 생산·판매·폐기 / 사골·고기 끓임) ==================== */}
       <div className="inline-flex p-1 bg-gray-100 rounded-xl border border-gray-200/80">
         <button
           type="button"
@@ -1092,7 +1107,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
               : 'text-gray-500 hover:text-gray-800'
           }`}
         >
-          판매 · 폐기 관리 ({filteredSalesLogs.length})
+          일일 생산 · 판매 · 폐기 ({filteredSalesLogs.length})
         </button>
         <button
           type="button"
@@ -1103,18 +1118,18 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
               : 'text-gray-500 hover:text-gray-800'
           }`}
         >
-          사골 · 고기 끓임 ({monthBrewBatches.length})
+          사골 · 고기 끓임 · 원가 ({monthBrewBatches.length})
         </button>
       </div>
 
-      {/* ==================== 3. [탭 1] 판매 · 폐기 입력 + 기록 ==================== */}
+      {/* ==================== 3. [탭 1] 일일 생산 · 판매 · 폐기 입력 + 기록 ==================== */}
       {activeTab === 'sales' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* 입력 폼 (좌측 7칸) */}
           <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-200 p-5 sm:p-6">
             <div className="flex items-center justify-between gap-2 pb-4 border-b border-gray-100">
               <h3 className="text-sm sm:text-base font-bold text-gray-900">
-                {editingLogId ? '판매·폐기 기록 수정' : '일일 판매 · 폐기 입력'}
+                {editingLogId ? '일일 기록 수정' : '일일 생산 · 판매 · 폐기 입력'}
               </h3>
               <div className="flex items-center gap-1.5">
                 {menus.some((m) => m.salePrice && m.salePrice > 0) && (
@@ -1174,9 +1189,10 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 </div>
               </div>
 
-              {/* 메뉴별 입력 리스트 (단일 선 구분) */}
+              {/* 메뉴별 입력 리스트 (생산 · 판매 · 폐기) */}
               <div className="divide-y divide-gray-100 border-t border-b border-gray-200">
                 {menus.map((m) => {
+                  const pq = producedQtyMap[m.id] || '';
                   const sq = soldQtyMap[m.id] || '';
                   const wq = wasteQtyMap[m.id] || '';
                   const sqNum = parseInt(sq || '0', 10) || 0;
@@ -1211,10 +1227,44 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                           )}
                         </div>
 
-                        <div className="flex items-center gap-4 flex-wrap">
+                        <div className="flex items-center gap-3 flex-wrap">
+                          {/* 실제 생산 수량 (오늘 만든 팩) */}
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs font-semibold text-amber-700">생산</span>
+                            <div className="inline-flex items-center border border-amber-200 bg-amber-50/30 rounded-lg overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => adjustQty(setProducedQtyMap, m.id, -1)}
+                                className="w-7 h-7 text-amber-800 hover:bg-amber-50 font-semibold"
+                              >
+                                −
+                              </button>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={pq}
+                                onChange={(e) =>
+                                  setProducedQtyMap((prev) => ({
+                                    ...prev,
+                                    [m.id]: e.target.value.replace(/[^0-9]/g, ''),
+                                  }))
+                                }
+                                placeholder="0"
+                                className="w-10 h-7 text-center text-sm font-bold text-amber-950 bg-white tabular-nums outline-none border-x border-amber-100"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => adjustQty(setProducedQtyMap, m.id, 1)}
+                                className="w-7 h-7 text-amber-900 hover:bg-amber-50 font-semibold"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+
                           {/* 판매 수량 */}
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-medium text-gray-500">판매</span>
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs font-semibold text-emerald-700">판매</span>
                             <div className="inline-flex items-center border border-gray-200 rounded-lg overflow-hidden">
                               <button
                                 type="button"
@@ -1234,7 +1284,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                                   }))
                                 }
                                 placeholder="0"
-                                className="w-11 h-7 text-center text-sm font-bold text-gray-900 tabular-nums outline-none border-x border-gray-100"
+                                className="w-10 h-7 text-center text-sm font-bold text-gray-900 tabular-nums outline-none border-x border-gray-100"
                               />
                               <button
                                 type="button"
@@ -1247,8 +1297,8 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                           </div>
 
                           {/* 폐기 수량 */}
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-medium text-rose-500">폐기</span>
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs font-semibold text-rose-500">폐기</span>
                             <div className="inline-flex items-center border border-gray-200 rounded-lg overflow-hidden">
                               <button
                                 type="button"
@@ -1268,7 +1318,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                                   }))
                                 }
                                 placeholder="0"
-                                className="w-11 h-7 text-center text-sm font-bold text-rose-600 tabular-nums outline-none border-x border-gray-100"
+                                className="w-10 h-7 text-center text-sm font-bold text-rose-600 tabular-nums outline-none border-x border-gray-100"
                               />
                               <button
                                 type="button"
@@ -1352,6 +1402,11 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
               {/* 합계 + 저장 */}
               <div className="flex items-center justify-between gap-2 text-xs sm:text-sm tabular-nums pt-1">
                 <div className="flex items-center gap-3 flex-wrap">
+                  {saleFormPreview.producedPacks > 0 && (
+                    <span className="text-amber-800 font-semibold">
+                      생산 {formatNumber(saleFormPreview.producedPacks)}팩
+                    </span>
+                  )}
                   <span className="text-gray-500">
                     판매{' '}
                     <strong className="text-gray-900">
@@ -1379,17 +1434,17 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                   ? '저장 중...'
                   : editingLogId
                   ? '수정 저장'
-                  : '판매 · 폐기 저장'}
+                  : '일일 생산 · 판매 · 폐기 저장'}
               </button>
             </form>
           </div>
 
-          {/* 최근 판매·폐기 이력 (우측 5칸) */}
+          {/* 최근 일일 기록 이력 (우측 5칸) */}
           <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-gray-900">
-                  판매 이력
+                  일일 기록 이력
                 </h3>
                 <span className="text-xs text-gray-400 tabular-nums">
                   {filteredSalesLogs.length}건
@@ -1418,12 +1473,16 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
               <div className="py-10 text-center text-xs text-gray-400">불러오는 중...</div>
             ) : filteredSalesLogs.length === 0 ? (
               <div className="py-10 text-center text-xs text-gray-400 border border-dashed border-gray-200 rounded-xl">
-                기록된 판매 내역이 없습니다.
+                기록된 일일 내역이 없습니다.
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="divide-y divide-gray-100 border-t border-b border-gray-200">
                   {paginatedSalesLogs.map((log) => {
+                    const logProduced = log.items.reduce(
+                      (acc, it) => acc + (Number(it.producedQty) || 0),
+                      0
+                    );
                     const logRevenue = log.items.reduce(
                       (acc, it) => acc + (Number(it.soldQty) || 0) * (Number(it.unitPrice) || 0),
                       0
@@ -1435,11 +1494,18 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                     return (
                       <div key={log.id} className="py-3 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 tabular-nums">
+                          <div className="flex items-center gap-2 tabular-nums flex-wrap">
                             <span className="text-xs font-bold text-gray-900">{log.date}</span>
-                            <span className="text-xs font-bold text-emerald-700">
-                              {formatNumber(logRevenue)}원
-                            </span>
+                            {logProduced > 0 && (
+                              <span className="text-xs font-bold text-amber-800">
+                                생산 {logProduced}팩
+                              </span>
+                            )}
+                            {logRevenue > 0 && (
+                              <span className="text-xs font-bold text-emerald-700">
+                                {formatNumber(logRevenue)}원
+                              </span>
+                            )}
                             {logWaste > 0 && (
                               <span className="text-xs font-semibold text-rose-600">
                                 폐기 {logWaste}
@@ -1468,17 +1534,25 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                             const isSale =
                               it.isSalePrice ||
                               (it.regularPrice && it.unitPrice !== it.regularPrice);
+                            const pq = Number(it.producedQty) || 0;
                             return (
                               <span key={it.menuId}>
                                 {it.menuName}
-                                {isSale && (
+                                {isSale && it.soldQty > 0 && (
                                   <span className="text-rose-600 ml-0.5">
                                     ({formatNumber(it.unitPrice)})
                                   </span>
-                                )}{' '}
-                                판매 {it.soldQty}
+                                )}
+                                {pq > 0 && (
+                                  <span className="text-amber-800 font-semibold ml-1">
+                                    생산 {pq}
+                                  </span>
+                                )}
+                                {it.soldQty > 0 && (
+                                  <span className="ml-1">판매 {it.soldQty}</span>
+                                )}
                                 {it.wasteQty > 0 && (
-                                  <span className="text-rose-600"> · 폐기 {it.wasteQty}</span>
+                                  <span className="text-rose-600 ml-1">폐기 {it.wasteQty}</span>
                                 )}
                               </span>
                             );
@@ -1639,107 +1713,83 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 </div>
               </div>
 
-              {/* 나온 수량 입력 */}
-              <div className="space-y-2 pt-2 border-t border-gray-100">
-                <label className="block text-xs font-medium text-gray-500">
-                  생산 수량 (팩)
-                </label>
-                <div className="divide-y divide-gray-100 border-t border-b border-gray-200">
-                  {menus.map((m) => {
-                    const qtyStr = brewQtyMap[m.id] || '';
-                    const qtyNum = parseInt(qtyStr || '0', 10) || 0;
-                    return (
-                      <div
-                        key={m.id}
-                        className="py-2.5 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <span className="text-sm font-bold text-gray-900">{m.name}</span>
-                          <span className="text-xs text-gray-400 tabular-nums ml-2">
-                            {formatNumber(m.price)}원
-                          </span>
-                          {qtyNum > 0 && (
-                            <span className="text-xs font-semibold text-gray-700 tabular-nums ml-2">
-                              ({formatNumber(qtyNum * m.price)}원)
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <div className="inline-flex items-center border border-gray-200 rounded-lg overflow-hidden">
-                            <button
-                              type="button"
-                              onClick={() => adjustQty(setBrewQtyMap, m.id, -1)}
-                              className="w-7 h-7 text-gray-600 hover:bg-gray-50 font-semibold"
-                            >
-                              −
-                            </button>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              value={qtyStr}
-                              onChange={(e) =>
-                                setBrewQtyMap((prev) => ({
-                                  ...prev,
-                                  [m.id]: e.target.value.replace(/[^0-9]/g, ''),
-                                }))
-                              }
-                              placeholder="0"
-                              className="w-12 h-7 text-center text-sm font-bold text-gray-900 tabular-nums outline-none border-x border-gray-100"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => adjustQty(setBrewQtyMap, m.id, 1)}
-                              className="w-7 h-7 text-gray-900 hover:bg-gray-50 font-semibold"
-                            >
-                              +
-                            </button>
-                          </div>
-                          <span className="text-xs text-gray-400">팩</span>
-                        </div>
-                      </div>
-                    );
-                  })}
+              {/* 냉동 소분 큰 팩 수 & 대략 예상 팩 수 (심플 2칸) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                    냉동 소분 큰 팩 수 (개 · 선택)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={frozenPacksInput}
+                      onChange={(e) =>
+                        setFrozenPacksInput(e.target.value.replace(/[^0-9]/g, ''))
+                      }
+                      placeholder="예: 5"
+                      className="flex-1 h-9 px-3 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-gray-900 outline-none"
+                    />
+                    <span className="text-xs font-medium text-gray-500">큰 팩</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                    대략 예상 판매 팩 수 (참고용 · 선택)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={estimatedPacksInput}
+                      onChange={(e) =>
+                        setEstimatedPacksInput(e.target.value.replace(/[^0-9]/g, ''))
+                      }
+                      placeholder="예: 14"
+                      className="flex-1 h-9 px-3 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-gray-900 outline-none"
+                    />
+                    <span className="text-xs font-medium text-gray-500">팩 예상</span>
+                  </div>
                 </div>
               </div>
 
-              {/* 계산 결과 요약 바 (심플 무채색) */}
+              {/* 원가 계산 요약 바 (심플 무채색) */}
               <div className="rounded-xl bg-gray-50 border border-gray-200 p-4 space-y-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <div>
                     <div className="text-xs font-semibold text-gray-500">
-                      예상 순이익 · 마진율 {brewCalc.marginRate}%
+                      {brewType === 'meat' ? '고기' : '사골'} 1회 끓임 총 원가
                     </div>
                     <div className="text-xs text-gray-400 tabular-nums mt-0.5">
-                      매출 {formatNumber(brewCalc.totalRevenue)}원 − 원가{' '}
-                      {formatNumber(brewCalc.totalCost)}원
+                      실제 판매용 팩 수량은 매일 [일일 생산 · 판매 · 폐기] 탭에서 체크합니다
                     </div>
                   </div>
-                  <div
-                    className={`text-2xl font-bold tabular-nums whitespace-nowrap ${
-                      brewCalc.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                    }`}
-                  >
-                    {brewCalc.netProfit > 0 ? '+' : ''}
-                    {formatNumber(brewCalc.netProfit)}원
+                  <div className="text-2xl font-bold text-gray-900 tabular-nums whitespace-nowrap">
+                    {formatNumber(brewCalc.totalCost)}원
                   </div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-gray-200/80 text-center tabular-nums">
                   <div>
-                    <div className="text-[11px] text-gray-400">총 생산</div>
+                    <div className="text-[11px] text-gray-400">큰 팩당 원가</div>
                     <div className="text-sm font-bold text-gray-900 mt-0.5">
-                      {formatNumber(brewCalc.totalPacks)}팩
+                      {brewCalc.costPerFrozenPack > 0
+                        ? `${formatNumber(brewCalc.costPerFrozenPack)}원`
+                        : '-'}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-gray-400">팩당 원가</div>
+                    <div className="text-[11px] text-gray-400">예상 팩당 원가</div>
                     <div className="text-sm font-bold text-gray-900 mt-0.5">
-                      {formatNumber(brewCalc.costPerPack)}원
+                      {brewCalc.costPerEstPack > 0
+                        ? `${formatNumber(brewCalc.costPerEstPack)}원`
+                        : '-'}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-gray-400">kg당 수율</div>
+                    <div className="text-[11px] text-gray-400">kg당 예상 수율</div>
                     <div className="text-sm font-bold text-gray-900 mt-0.5">
-                      {brewCalc.packsPerKg}팩/kg
+                      {brewCalc.packsPerKg > 0 ? `${brewCalc.packsPerKg}팩/kg` : '-'}
                     </div>
                   </div>
                 </div>
@@ -1827,17 +1877,21 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
             {brewFilterSummary.count > 0 && (
               <div className="px-3 py-2 rounded-lg bg-gray-50 border border-gray-100 flex items-center justify-between gap-2 text-xs text-gray-600 tabular-nums flex-wrap">
                 <span>
-                  누적 <strong className="text-gray-900">{brewFilterSummary.totalKg}kg</strong> →{' '}
-                  <strong className="text-gray-900">
-                    {formatNumber(brewFilterSummary.totalPacks)}팩
-                  </strong>
+                  누적 <strong className="text-gray-900">{brewFilterSummary.totalKg}kg</strong>
+                  {brewFilterSummary.totalFrozenPacks > 0 && (
+                    <>
+                      {' '}· 큰팩{' '}
+                      <strong className="text-gray-900">
+                        {formatNumber(brewFilterSummary.totalFrozenPacks)}개
+                      </strong>
+                    </>
+                  )}
                 </span>
                 <span>
-                  원가{' '}
+                  총 원가{' '}
                   <strong className="text-gray-900">
                     {formatNumber(brewFilterSummary.totalCost)}원
-                  </strong>{' '}
-                  (평균 {formatNumber(brewFilterSummary.avgCostPerPack)}원)
+                  </strong>
                 </span>
               </div>
             )}
@@ -1854,6 +1908,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 <div className="divide-y divide-gray-100 border-t border-b border-gray-200">
                   {paginatedBrewBatches.map((batch) => {
                     const isMeat = batch.brewType === 'meat';
+                    const estPacks = batch.estimatedPacks ?? batch.totalPacks ?? 0;
                     return (
                       <div key={batch.id} className="py-3 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
@@ -1868,12 +1923,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                               {isMeat ? '고기' : '사골'}
                             </span>
                             <span className="text-xs font-bold text-gray-900">{batch.date}</span>
-                            <span className="text-xs text-gray-500">
-                              {batch.boneWeightKg}kg · {batch.totalPacks}팩
-                            </span>
-                            <span className="text-xs font-bold text-emerald-700">
-                              {batch.netProfit >= 0 ? '+' : ''}
-                              {formatNumber(batch.netProfit)}원 ({batch.marginRate}%)
+                            <span className="text-xs text-gray-500">{batch.boneWeightKg}kg</span>
+                            <span className="text-xs font-bold text-gray-900">
+                              원가 {formatNumber(batch.totalCost)}원
                             </span>
                           </div>
                           <div className="flex items-center gap-2 text-xs shrink-0">
@@ -1894,8 +1946,14 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                           </div>
                         </div>
                         <div className="text-xs text-gray-500 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
-                          <span>원가 {formatNumber(batch.totalCost)}원</span>
-                          <span>팩당 {formatNumber(batch.costPerPack)}원</span>
+                          {(batch.frozenPacks || 0) > 0 && (
+                            <span className="text-gray-700 font-semibold">
+                              냉동 큰팩 {batch.frozenPacks}개
+                            </span>
+                          )}
+                          {estPacks > 0 && (
+                            <span>예상 {estPacks}팩</span>
+                          )}
                           {(batch.items || []).map((it) => (
                             <span key={it.menuId}>
                               {it.menuName} {it.qty}팩

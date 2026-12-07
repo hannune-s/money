@@ -406,39 +406,39 @@ export default function LedgerViewPage() {
             <span>지출장부 입력 (매장·집)</span>
           </a>
 
-          {/* 본점 전용 메뉴 그룹 (깔끔한 1톤 컬러로 구분) */}
-          <div className="my-1.5 p-2 rounded-2xl bg-stone-100/90 border border-stone-200/90 space-y-1">
-            <div className="px-2.5 pt-0.5 pb-1 flex items-center justify-between">
-              <span className="text-[11px] font-bold text-stone-500 tracking-wide">
+          {/* 본점 전용 메뉴 그룹 (일반 메뉴와 컬러로 구분) */}
+          <div className="my-1.5 p-2 rounded-2xl bg-amber-50/80 border border-amber-200/90 space-y-1.5">
+            <div className="px-2 pt-0.5 pb-0.5 flex items-center justify-between">
+              <span className="text-[11px] font-extrabold text-amber-900 tracking-wide">
                 본점 관리
               </span>
-              <span className="text-[10px] font-semibold text-stone-400">HQ</span>
+              <span className="text-[10px] font-bold text-amber-700/80">HQ</span>
             </div>
 
             <a
               href="/admin?menu=hq_ledger"
-              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-bold text-sm bg-white text-stone-800 border border-stone-200/70 hover:bg-stone-50 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-bold text-sm bg-indigo-50/90 text-indigo-800 border border-indigo-200/80 hover:bg-indigo-100 transition-all whitespace-nowrap"
             >
               <span>본점지출관리</span>
             </a>
 
             <a
               href="/admin?menu=hq_sales"
-              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-bold text-sm bg-white text-stone-800 border border-stone-200/70 hover:bg-stone-50 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-bold text-sm bg-amber-100/80 text-amber-900 border border-amber-300/80 hover:bg-amber-200/70 transition-all whitespace-nowrap"
             >
               <span>본점판매관리</span>
             </a>
 
             <a
               href="/admin?menu=hq_worklog"
-              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-bold text-sm bg-white text-stone-800 border border-stone-200/70 hover:bg-stone-50 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-bold text-sm bg-teal-50/95 text-teal-800 border border-teal-200/90 hover:bg-teal-100 transition-all whitespace-nowrap"
             >
               <span>본점업무일지</span>
             </a>
 
             <a
               href="/admin?menu=hq_statement"
-              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-bold text-sm bg-white text-stone-800 border border-stone-200/70 hover:bg-stone-50 transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-bold text-sm bg-rose-50/90 text-rose-800 border border-rose-200/80 hover:bg-rose-100 transition-all whitespace-nowrap"
             >
               <span>거래명세서 발행</span>
             </a>

@@ -1834,67 +1834,67 @@ export default function FinancesAdminPage() {
             </span>
           </button>
 
-          {/* 본점 전용 메뉴 그룹 (깔끔한 1톤 컬러로 일반 메뉴와 구분) */}
-          <div className="my-1.5 p-2 rounded-2xl bg-stone-100/90 border border-stone-200/90 space-y-1">
-            <div className="px-2.5 pt-0.5 pb-1 flex items-center justify-between">
-              <span className="text-[11px] font-bold text-stone-500 tracking-wide">
+          {/* 본점 전용 메뉴 그룹 (일반 메뉴와 컬러로 확실히 구분) */}
+          <div className="my-1.5 p-2 rounded-2xl bg-amber-50/80 border border-amber-200/90 space-y-1.5">
+            <div className="px-2 pt-0.5 pb-0.5 flex items-center justify-between">
+              <span className="text-[11px] font-extrabold text-amber-900 tracking-wide">
                 본점 관리
               </span>
-              <span className="text-[10px] font-semibold text-stone-400">HQ</span>
+              <span className="text-[10px] font-bold text-amber-700/80">HQ</span>
             </div>
 
             <button
               onClick={() => selectMenu('hq_ledger')}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-bold text-sm transition-colors text-left whitespace-nowrap ${
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-bold text-sm transition-all text-left whitespace-nowrap ${
                 activeMenu === 'hq_ledger'
-                  ? 'bg-stone-900 text-white'
-                  : 'bg-white text-stone-800 border border-stone-200/70 hover:bg-stone-50'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-indigo-50/90 text-indigo-800 border border-indigo-200/80 hover:bg-indigo-100'
               }`}
             >
               <span>본점지출관리</span>
-              <span className="text-xs font-bold opacity-75 shrink-0 tabular-nums">
+              <span className="text-xs font-extrabold shrink-0 tabular-nums">
                 {hqLedgerCount}
               </span>
             </button>
 
             <button
               onClick={() => selectMenu('hq_sales')}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-bold text-sm transition-colors text-left whitespace-nowrap ${
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-bold text-sm transition-all text-left whitespace-nowrap ${
                 activeMenu === 'hq_sales'
-                  ? 'bg-stone-900 text-white'
-                  : 'bg-white text-stone-800 border border-stone-200/70 hover:bg-stone-50'
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'bg-amber-100/80 text-amber-900 border border-amber-300/80 hover:bg-amber-200/70'
               }`}
             >
               <span>본점판매관리</span>
-              <span className="text-xs font-bold opacity-75 shrink-0 tabular-nums">
+              <span className="text-xs font-extrabold shrink-0 tabular-nums">
                 {hqSalesCount}
               </span>
             </button>
 
             <button
               onClick={() => selectMenu('hq_worklog')}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-bold text-sm transition-colors text-left whitespace-nowrap ${
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-bold text-sm transition-all text-left whitespace-nowrap ${
                 activeMenu === 'hq_worklog'
-                  ? 'bg-stone-900 text-white'
-                  : 'bg-white text-stone-800 border border-stone-200/70 hover:bg-stone-50'
+                  ? 'bg-teal-600 text-white shadow-sm'
+                  : 'bg-teal-50/95 text-teal-800 border border-teal-200/90 hover:bg-teal-100'
               }`}
             >
               <span>본점업무일지</span>
-              <span className="text-xs font-bold opacity-75 shrink-0 tabular-nums">
+              <span className="text-xs font-extrabold shrink-0 tabular-nums">
                 {hqWorkLogCount}
               </span>
             </button>
 
             <button
               onClick={() => selectMenu('hq_statement')}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-bold text-sm transition-colors text-left whitespace-nowrap ${
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-bold text-sm transition-all text-left whitespace-nowrap ${
                 activeMenu === 'hq_statement'
-                  ? 'bg-stone-900 text-white'
-                  : 'bg-white text-stone-800 border border-stone-200/70 hover:bg-stone-50'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'bg-rose-50/90 text-rose-800 border border-rose-200/80 hover:bg-rose-100'
               }`}
             >
               <span>거래명세서 발행</span>
-              <span className="text-xs font-bold opacity-75 shrink-0 tabular-nums">
+              <span className="text-xs font-extrabold shrink-0 tabular-nums">
                 {hqStatementCount}
               </span>
             </button>
