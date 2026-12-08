@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
+import { HQ_SALES_STORAGE_DATE, HqDailySaleLog } from '@/components/HqSalesSection';
 
 export const HQ_WORKLOG_STORAGE_DATE = '1970-01-13';
 
@@ -109,6 +110,9 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
   // 데이터 상태
   const [entries, setEntries] = useState<HqWorkLogEntry[]>([]);
   const [customTags, setCustomTags] = useState<string[]>([]);
+  const [salesLogs, setSalesLogs] = useState<HqDailySaleLog[]>([]);
+  const [calendarMonth, setCalendarMonth] = useState<string>(() => getKstDate().slice(0, 7));
+  const [isCalendarOpen, setIsCalendarOpen] = useState(true);
   const [initialLoading, setInitialLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -233,9 +237,123 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
     }
   };
 
+  const loadSalesLogs = async () => {
+    try {
+      const raw = localStorage.getItem('money_hq_sales_data');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.dailyLogs)) {
+          setSalesLogs(parsed.dailyLogs);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      const { data } = await supabase
+        .from('money_finances')
+        .select('memo')
+        .eq('target_date', HQ_SALES_STORAGE_DATE)
+        .maybeSingle();
+      if (data?.memo) {
+        const parsed = JSON.parse(data.memo);
+        if (parsed && Array.isArray(parsed.dailyLogs)) {
+          setSalesLogs(parsed.dailyLogs);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     loadData();
+    loadSalesLogs();
   }, []);
+
+  // 달력 월 이동 헬퍼
+  const shiftCalendarMonth = (delta: number) => {
+    const [y, m] = calendarMonth.split('-').map(Number);
+    const dt = new Date(y, (m || 1) - 1 + delta, 1);
+    const nextY = dt.getFullYear();
+    const nextM = String(dt.getMonth() + 1).padStart(2, '0');
+    setCalendarMonth(`${nextY}-${nextM}`);
+  };
+
+  // 본점판매관리 일별 판매 데이터를 날짜별(육수 / 고기) & 요일별로 집계
+  const salesCalendarData = useMemo(() => {
+    const byDate: Record<string, { yuksu: number; gogi: number; other: number; total: number }> = {};
+
+    salesLogs.forEach((log) => {
+      if (!log.date) return;
+      (log.items || []).forEach((it) => {
+        const sq = Number(it.soldQty) || 0;
+        if (sq <= 0) return;
+        if (!byDate[log.date]) {
+          byDate[log.date] = { yuksu: 0, gogi: 0, other: 0, total: 0 };
+        }
+        const name = it.menuName || '';
+        if (name.includes('육수')) {
+          byDate[log.date].yuksu += sq;
+        } else if (name.includes('고기')) {
+          byDate[log.date].gogi += sq;
+        } else {
+          byDate[log.date].other += sq;
+        }
+        byDate[log.date].total += sq;
+      });
+    });
+
+    const [y, m] = calendarMonth.split('-').map(Number);
+    const year = y || new Date().getFullYear();
+    const month = m || 1;
+    const firstDow = new Date(year, month - 1, 1).getDay();
+    const daysInMonth = new Date(year, month, 0).getDate();
+
+    const cells: (null | {
+      day: number;
+      dateStr: string;
+      dow: number;
+      sales: { yuksu: number; gogi: number; other: number; total: number } | null;
+    })[] = [];
+
+    for (let i = 0; i < firstDow; i++) cells.push(null);
+
+    let activeDays = 0;
+    let totalYuksu = 0;
+    let totalGogi = 0;
+    let totalSold = 0;
+    const byDow = [0, 0, 0, 0, 0, 0, 0];
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const dow = new Date(year, month - 1, d).getDay();
+      const sales = byDate[dateStr] || null;
+      if (sales && sales.total > 0) {
+        activeDays += 1;
+        totalYuksu += sales.yuksu;
+        totalGogi += sales.gogi;
+        totalSold += sales.total;
+        byDow[dow] += sales.total;
+      }
+      cells.push({ day: d, dateStr, dow, sales });
+    }
+
+    while (cells.length % 7 !== 0) cells.push(null);
+    const maxDowCount = Math.max(...byDow);
+
+    return {
+      year,
+      month,
+      cells,
+      activeDays,
+      totalYuksu,
+      totalGogi,
+      totalSold,
+      byDow,
+      maxDowCount,
+    };
+  }, [salesLogs, calendarMonth]);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -622,6 +740,166 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
             </div>
           </div>
         </div>
+      </section>
+
+      {/* ==================== 1-2. 아담한 판매 패턴 달력 (본점판매관리 자동 연동) ==================== */}
+      <section className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+        <div className="px-4 sm:px-5 py-3 border-b border-gray-100 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h3 className="text-sm font-bold text-gray-900 whitespace-nowrap">
+              판매 패턴 달력
+            </h3>
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => shiftCalendarMonth(-1)}
+                className="w-6 h-6 rounded-md border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50 flex items-center justify-center"
+                aria-label="이전 달"
+              >
+                ‹
+              </button>
+              <span className="text-xs font-bold text-gray-800 px-1.5 tabular-nums whitespace-nowrap">
+                {salesCalendarData.year}년 {salesCalendarData.month}월
+              </span>
+              <button
+                type="button"
+                onClick={() => shiftCalendarMonth(1)}
+                className="w-6 h-6 rounded-md border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50 flex items-center justify-center"
+                aria-label="다음 달"
+              >
+                ›
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="flex items-center gap-2 text-xs tabular-nums">
+              <span className="text-gray-400">판매일 {salesCalendarData.activeDays}일</span>
+              <span className="text-gray-200">·</span>
+              <span className="font-bold text-amber-800">
+                육수 {salesCalendarData.totalYuksu}
+              </span>
+              <span className="font-bold text-rose-700">
+                고기 {salesCalendarData.totalGogi}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsCalendarOpen((prev) => !prev)}
+              className="text-xs font-semibold text-gray-500 hover:text-gray-900 px-2 py-1 rounded-md border border-gray-200 bg-gray-50 hover:bg-gray-100"
+            >
+              {isCalendarOpen ? '접기' : '펼치기'}
+            </button>
+          </div>
+        </div>
+
+        {isCalendarOpen && (
+          <div className="p-3 sm:p-4 space-y-2.5">
+            {/* 요일 헤더 */}
+            <div className="grid grid-cols-7 text-center text-[11px] font-bold pb-1 border-b border-gray-100">
+              {['일', '월', '화', '수', '목', '금', '토'].map((label, idx) => (
+                <div
+                  key={label}
+                  className={
+                    idx === 0
+                      ? 'text-rose-500'
+                      : idx === 6
+                      ? 'text-blue-500'
+                      : 'text-gray-400'
+                  }
+                >
+                  {label}
+                </div>
+              ))}
+            </div>
+
+            {/* 날짜 그리드 (컴팩트) */}
+            <div className="grid grid-cols-7 gap-1">
+              {salesCalendarData.cells.map((cell, idx) => {
+                if (!cell) {
+                  return <div key={`blank-${idx}`} className="min-h-[48px] sm:min-h-[54px]" />;
+                }
+                const hasSales = Boolean(cell.sales && cell.sales.total > 0);
+                const isToday = cell.dateStr === getKstDate();
+                const isSelectedDate = cell.dateStr === logDate;
+
+                return (
+                  <button
+                    key={cell.dateStr}
+                    type="button"
+                    onClick={() => setLogDate(cell.dateStr)}
+                    className={`min-h-[48px] sm:min-h-[54px] p-1 sm:p-1.5 rounded-lg border text-left flex flex-col justify-between transition-colors ${
+                      hasSales
+                        ? 'bg-emerald-50/55 border-emerald-200/80 hover:bg-emerald-50'
+                        : 'bg-white border-gray-100 hover:bg-gray-50'
+                    } ${isSelectedDate ? 'ring-1 ring-gray-900' : ''}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`text-[11px] leading-none tabular-nums ${
+                          hasSales
+                            ? 'font-extrabold text-gray-900'
+                            : cell.dow === 0
+                            ? 'font-medium text-rose-400'
+                            : cell.dow === 6
+                            ? 'font-medium text-blue-400'
+                            : 'font-medium text-gray-400'
+                        }`}
+                      >
+                        {cell.day}
+                      </span>
+                      {isToday && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-gray-900 shrink-0" />
+                      )}
+                    </div>
+
+                    {hasSales && cell.sales && (
+                      <div className="mt-1 space-y-0.5 leading-tight tabular-nums">
+                        {cell.sales.yuksu > 0 && (
+                          <div className="text-[10px] sm:text-[11px] font-bold text-amber-800 whitespace-nowrap">
+                            육수 {cell.sales.yuksu}
+                          </div>
+                        )}
+                        {cell.sales.gogi > 0 && (
+                          <div className="text-[10px] sm:text-[11px] font-bold text-rose-700 whitespace-nowrap">
+                            고기 {cell.sales.gogi}
+                          </div>
+                        )}
+                        {cell.sales.other > 0 && (
+                          <div className="text-[10px] font-semibold text-gray-600 whitespace-nowrap">
+                            기타 {cell.sales.other}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 요일별 판매 합계 1줄 요약 */}
+            <div className="pt-2 border-t border-gray-100 grid grid-cols-7 gap-1 text-center tabular-nums">
+              {['일', '월', '화', '수', '목', '금', '토'].map((label, idx) => {
+                const cnt = salesCalendarData.byDow[idx];
+                const isBest = cnt > 0 && cnt === salesCalendarData.maxDowCount;
+                return (
+                  <div
+                    key={label}
+                    className={`py-1 rounded-md text-[11px] ${
+                      isBest
+                        ? 'bg-emerald-50 text-emerald-800 font-extrabold'
+                        : cnt > 0
+                        ? 'bg-gray-50 text-gray-700 font-semibold'
+                        : 'text-gray-300 font-medium'
+                    }`}
+                  >
+                    {label} {cnt}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* ==================== 2. 심플 기록 입력 카드 ==================== */}
