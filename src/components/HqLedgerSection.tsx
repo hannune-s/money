@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
   HQ_LEDGER_STORAGE_DATE,
@@ -217,10 +217,15 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
     ? lgManualCategory.trim()
     : autoClassifyLedgerCategory(lgDescription, lgScope as LedgerScope, ledgerCustomRules);
 
+  const isSubmittingRef = useRef(false);
+  const descInputRef = useRef<HTMLInputElement>(null);
+
   const handleAddOrUpdateLedger = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (lgLoading || isSubmittingRef.current) return;
     if (!lgDescription.trim()) {
       alert('적요(내용)를 입력해주세요. (예: 매입대금 두올, KT 인터넷, 보험보상금)');
+      descInputRef.current?.focus();
       return;
     }
     const numericAmount = parseNumber(lgAmount);
@@ -229,6 +234,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
       return;
     }
 
+    isSubmittingRef.current = true;
     setLgLoading(true);
     try {
       const finalCategory = lgManualCategory.trim()
@@ -285,6 +291,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
       console.error(err);
       alert('본점 장부 저장 중 오류가 발생했습니다.');
     } finally {
+      isSubmittingRef.current = false;
       setLgLoading(false);
     }
   };
@@ -632,6 +639,9 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                     type="date"
                     value={lgDate}
                     onChange={(e) => setLgDate(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.preventDefault();
+                    }}
                     className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-xl text-base sm:text-sm font-normal text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none"
                   />
                 </div>
@@ -643,6 +653,12 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                     inputMode="numeric"
                     value={lgAmount}
                     onChange={(e) => setLgAmount(formatAmountInput(e.target.value))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        descInputRef.current?.focus();
+                      }
+                    }}
                     placeholder="0"
                     className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-xl text-base sm:text-sm font-medium text-right tabular-nums text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none"
                   />
@@ -653,9 +669,15 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                     적요 (어디에 썼는지 / 무슨 매출·수입인지)
                   </label>
                   <input
+                    ref={descInputRef}
                     type="text"
                     value={lgDescription}
                     onChange={(e) => setLgDescription(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                        e.preventDefault();
+                      }
+                    }}
                     placeholder="예: 매입대금 두올, 일일 매출, 전기요금"
                     className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-xl text-base sm:text-sm font-normal text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none"
                   />

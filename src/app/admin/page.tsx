@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
   LEDGER_STORAGE_DATE,
@@ -1542,10 +1542,15 @@ export default function FinancesAdminPage() {
     ? lgManualCategory.trim()
     : autoClassifyLedgerCategory(lgDescription, lgScope, ledgerCustomRules);
 
+  const lgSubmittingRef = useRef(false);
+  const lgDescInputRef = useRef<HTMLInputElement>(null);
+
   const handleAddOrUpdateLedger = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (lgLoading || lgSubmittingRef.current) return;
     if (!lgDescription.trim()) {
       alert('적요(내용)를 입력해주세요. (예: KT 인터넷, 쿠팡 양파, 삼겹살 외식)');
+      lgDescInputRef.current?.focus();
       return;
     }
     const numericAmount = parseNumber(lgAmount);
@@ -1554,6 +1559,7 @@ export default function FinancesAdminPage() {
       return;
     }
 
+    lgSubmittingRef.current = true;
     setLgLoading(true);
     try {
       const finalCategory = lgManualCategory.trim()
@@ -1608,6 +1614,7 @@ export default function FinancesAdminPage() {
       console.error(err);
       alert('장부 저장 중 오류가 발생했습니다.');
     } finally {
+      lgSubmittingRef.current = false;
       setLgLoading(false);
     }
   };
@@ -3797,6 +3804,9 @@ export default function FinancesAdminPage() {
                       type="date"
                       value={lgDate}
                       onChange={(e) => setLgDate(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.preventDefault();
+                      }}
                       className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-xl text-base sm:text-sm font-normal text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none"
                     />
                   </div>
@@ -3808,6 +3818,12 @@ export default function FinancesAdminPage() {
                       inputMode="numeric"
                       value={lgAmount}
                       onChange={(e) => setLgAmount(formatAmountInput(e.target.value))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          lgDescInputRef.current?.focus();
+                        }
+                      }}
                       placeholder="0"
                       className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-xl text-base sm:text-sm font-medium text-right tabular-nums text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none"
                     />
@@ -3818,9 +3834,15 @@ export default function FinancesAdminPage() {
                       적요 (어디에 썼는지 / 무슨 수입인지 입력)
                     </label>
                     <input
+                      ref={lgDescInputRef}
                       type="text"
                       value={lgDescription}
                       onChange={(e) => setLgDescription(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                          e.preventDefault();
+                        }
+                      }}
                       placeholder="예: 매입대금 두올, 보험보상금, 학원비"
                       className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-xl text-base sm:text-sm font-normal text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none"
                     />
