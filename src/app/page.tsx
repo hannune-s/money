@@ -332,15 +332,15 @@ export default function FinancesDashboardPage() {
           <p className="mt-2 text-indigo-100 font-medium relative z-10">{displayDate}</p>
         </div>
 
-        <div className="p-6 sm:p-8">
+        <div className="p-4 sm:p-8">
           {/* 곰탕 매입 · 매출 요약 카드 (읽기 전용 · 월 누계) */}
-          <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden mb-6 shadow-2xs">
-            <div className="px-4 sm:px-5 py-3 border-b border-gray-100 flex items-center justify-between gap-2 flex-wrap">
+          <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden mb-5 sm:mb-6 shadow-2xs">
+            <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-gray-100 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm sm:text-base font-bold text-gray-900 tracking-tight">
                   곰탕 매입 · 매출
                 </h2>
-                <span className="text-xs font-semibold text-gray-400">
+                <span className="hidden sm:inline text-xs font-semibold text-gray-400">
                   {currentMonth === 'all'
                     ? '전체 누적 합계'
                     : `${currentMonth.split('-')[0]}년 ${currentMonthLabel} 누계`}
@@ -354,7 +354,7 @@ export default function FinancesDashboardPage() {
                     setSelectedGomtangMonth(e.target.value);
                     setGomtangPage(1);
                   }}
-                  className="text-xs font-semibold text-gray-700 px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 outline-none cursor-pointer"
+                  className="text-xs font-semibold text-gray-700 px-2 sm:px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 outline-none cursor-pointer"
                 >
                   {availableGomtangMonths.map((m) => (
                     <option key={m} value={m}>
@@ -368,11 +368,11 @@ export default function FinancesDashboardPage() {
                   <button
                     type="button"
                     onClick={() => setIsGomtangHistoryOpen((prev) => !prev)}
-                    className="text-xs font-semibold text-gray-600 hover:text-gray-900 px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 transition-colors whitespace-nowrap"
+                    className="text-xs font-semibold text-gray-600 hover:text-gray-900 px-2 sm:px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 transition-colors whitespace-nowrap"
                   >
                     {isGomtangHistoryOpen
-                      ? '일별 내역 닫기'
-                      : `일별 내역 (${gomtangSummary.count}건)`}
+                      ? '내역 닫기'
+                      : `일별 내역 (${gomtangSummary.count})`}
                   </button>
                 )}
               </div>
@@ -390,61 +390,62 @@ export default function FinancesDashboardPage() {
                 (Number(gomtangTodayRecord?.meatAmount) || 0);
 
               return (
-                <div className="px-4 sm:px-5 py-3.5 bg-emerald-50/45 border-b border-emerald-100 tabular-nums">
-                  <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-md bg-emerald-600 text-white text-[11px] font-bold tracking-tight">
+                <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 bg-emerald-50/45 border-b border-emerald-100 tabular-nums">
+                  <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[11px] font-bold tracking-tight">
                         오늘 {targetDate.slice(5).replace('-', '/')}
                       </span>
-                      <span className="text-sm font-extrabold text-emerald-950 tracking-tight">
+                      <span className="text-xs sm:text-sm font-extrabold text-emerald-950 tracking-tight">
                         당일 매출
                       </span>
                     </div>
                     {todayPurchase > 0 && (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200/90 text-xs font-bold text-amber-900">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200/90 text-[11px] sm:text-xs font-bold text-amber-900">
                         <span className="text-amber-700 font-semibold">당일 매입</span>
                         <span>{formatNumber(todayPurchase)}원</span>
                       </span>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div className="bg-white border border-sky-200/80 rounded-xl px-3.5 py-2.5 shadow-2xs">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-sky-800">육수곰탕</span>
-                        <span className="text-[11px] font-bold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded-md">
-                          {todayYuksuPacks}팩
-                        </span>
-                      </div>
-                      <div className="mt-1 text-lg sm:text-xl font-extrabold text-sky-950">
-                        {formatNumber(todayYuksuSales)}
-                        <span className="text-xs font-semibold text-sky-700/80 ml-0.5">원</span>
-                      </div>
-                    </div>
-
-                    <div className="bg-white border border-indigo-200/80 rounded-xl px-3.5 py-2.5 shadow-2xs">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-indigo-800">고기곰탕</span>
-                        <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded-md">
-                          {todayGogiPacks}팩
-                        </span>
-                      </div>
-                      <div className="mt-1 text-lg sm:text-xl font-extrabold text-indigo-950">
-                        {formatNumber(todayGogiSales)}
-                        <span className="text-xs font-semibold text-indigo-700/80 ml-0.5">원</span>
-                      </div>
-                    </div>
-
-                    <div className="bg-emerald-100/75 border border-emerald-300/80 rounded-xl px-3.5 py-2.5 shadow-2xs">
-                      <div className="flex items-center justify-between gap-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+                    {/* 모바일에서는 당일 매출 합계를 맨 위 1줄로 강조, PC에서는 오른쪽 3번째 칸 */}
+                    <div className="col-span-2 sm:col-span-1 sm:order-3 bg-emerald-100/75 border border-emerald-300/80 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-2xs flex items-center justify-between sm:block">
+                      <div className="flex items-center sm:justify-between gap-1.5">
                         <span className="text-xs font-bold text-emerald-900">당일 매출 합계</span>
                         <span className="text-[11px] font-bold text-emerald-800 bg-white/80 px-1.5 py-0.5 rounded-md">
                           총 {todayTotalPacks}팩
                         </span>
                       </div>
-                      <div className="mt-1 text-xl sm:text-2xl font-extrabold text-emerald-800 tracking-tight">
+                      <div className="sm:mt-1 text-lg sm:text-2xl font-extrabold text-emerald-800 tracking-tight">
                         {formatNumber(todaySales)}
                         <span className="text-xs font-bold text-emerald-700 ml-0.5">원</span>
+                      </div>
+                    </div>
+
+                    <div className="sm:order-1 bg-white border border-sky-200/80 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-2xs">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] sm:text-xs font-bold text-sky-800">육수곰탕</span>
+                        <span className="text-[10px] sm:text-[11px] font-bold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded-md">
+                          {todayYuksuPacks}팩
+                        </span>
+                      </div>
+                      <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-extrabold text-sky-950">
+                        {formatNumber(todayYuksuSales)}
+                        <span className="text-[11px] sm:text-xs font-semibold text-sky-700/80 ml-0.5">원</span>
+                      </div>
+                    </div>
+
+                    <div className="sm:order-2 bg-white border border-indigo-200/80 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-2xs">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] sm:text-xs font-bold text-indigo-800">고기곰탕</span>
+                        <span className="text-[10px] sm:text-[11px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded-md">
+                          {todayGogiPacks}팩
+                        </span>
+                      </div>
+                      <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-extrabold text-indigo-950">
+                        {formatNumber(todayGogiSales)}
+                        <span className="text-[11px] sm:text-xs font-semibold text-indigo-700/80 ml-0.5">원</span>
                       </div>
                     </div>
                   </div>
@@ -452,7 +453,7 @@ export default function FinancesDashboardPage() {
               );
             })()}
 
-            <div className="px-4 sm:px-5 py-1.5 bg-gray-50/70 border-b border-gray-100 flex items-center justify-between">
+            <div className="px-3.5 sm:px-5 py-1.5 bg-gray-50/70 border-b border-gray-100 flex items-center justify-between">
               <span className="text-[11px] font-bold text-gray-500">
                 {currentMonth === 'all'
                   ? '전체 누계 현황'
@@ -460,86 +461,86 @@ export default function FinancesDashboardPage() {
               </span>
             </div>
 
-            {/* 1행: 매입 누계 3칸 */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-100 border-b border-gray-100">
-              <div className="px-4 sm:px-5 py-3 bg-amber-50/50">
+            {/* 1행: 매입 누계 (모바일 2칸+1줄 합계, PC 3칸) */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 border-b border-gray-100">
+              <div className="px-3 sm:px-5 py-2 sm:py-3 bg-amber-50/50 border-b sm:border-b-0 border-r border-gray-100">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-amber-800">사골 매입 누계</span>
-                  <span className="text-[11px] font-semibold text-amber-700/80 tabular-nums">
+                  <span className="text-[11px] sm:text-xs font-bold text-amber-800">사골 매입</span>
+                  <span className="text-[10px] sm:text-[11px] font-semibold text-amber-700/80 tabular-nums">
                     {gomtangSummary.totalBoneKg}kg
                   </span>
                 </div>
-                <div className="mt-1 text-lg sm:text-xl font-extrabold text-amber-950 tabular-nums">
+                <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-extrabold text-amber-950 tabular-nums">
                   {formatNumber(gomtangSummary.totalBoneAmount)}
-                  <span className="text-xs font-semibold text-amber-700/80 ml-0.5">원</span>
+                  <span className="text-[11px] sm:text-xs font-semibold text-amber-700/80 ml-0.5">원</span>
                 </div>
               </div>
 
-              <div className="px-4 sm:px-5 py-3 bg-rose-50/45">
+              <div className="px-3 sm:px-5 py-2 sm:py-3 bg-rose-50/45 border-b sm:border-b-0 sm:border-r border-gray-100">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-rose-800">고기 매입 누계</span>
-                  <span className="text-[11px] font-semibold text-rose-700/80 tabular-nums">
+                  <span className="text-[11px] sm:text-xs font-bold text-rose-800">고기 매입</span>
+                  <span className="text-[10px] sm:text-[11px] font-semibold text-rose-700/80 tabular-nums">
                     {gomtangSummary.totalMeatKg}kg
                   </span>
                 </div>
-                <div className="mt-1 text-lg sm:text-xl font-extrabold text-rose-950 tabular-nums">
+                <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-extrabold text-rose-950 tabular-nums">
                   {formatNumber(gomtangSummary.totalMeatAmount)}
-                  <span className="text-xs font-semibold text-rose-700/80 ml-0.5">원</span>
+                  <span className="text-[11px] sm:text-xs font-semibold text-rose-700/80 ml-0.5">원</span>
                 </div>
               </div>
 
-              <div className="px-4 sm:px-5 py-3 bg-stone-100/75">
+              <div className="col-span-2 sm:col-span-1 px-3 sm:px-5 py-2 sm:py-3 bg-stone-100/75 flex items-center justify-between sm:block">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-bold text-stone-700">
                     {currentMonthLabel} 매입 누계 (계산서)
                   </span>
                 </div>
-                <div className="mt-1 text-xl sm:text-2xl font-extrabold text-stone-900 tabular-nums tracking-tight">
+                <div className="sm:mt-1 text-base sm:text-2xl font-extrabold text-stone-900 tabular-nums tracking-tight">
                   {formatNumber(gomtangSummary.totalPurchase)}
                   <span className="text-xs font-semibold text-stone-500 ml-0.5">원</span>
                 </div>
               </div>
             </div>
 
-            {/* 2행: 매출 누계 3칸 */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-100">
-              <div className="px-4 sm:px-5 py-3 bg-sky-50/45">
+            {/* 2행: 매출 누계 (모바일 2칸+1줄 합계, PC 3칸) */}
+            <div className="grid grid-cols-2 sm:grid-cols-3">
+              <div className="px-3 sm:px-5 py-2 sm:py-3 bg-sky-50/45 border-b sm:border-b-0 border-r border-gray-100">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-sky-800">육수곰탕 매출 누계</span>
+                  <span className="text-[11px] sm:text-xs font-bold text-sky-800">육수 매출 누계</span>
                   {gomtangSummary.totalYuksuPacks > 0 && (
-                    <span className="text-[11px] font-semibold text-sky-700/80 tabular-nums">
+                    <span className="text-[10px] sm:text-[11px] font-semibold text-sky-700/80 tabular-nums">
                       {formatNumber(gomtangSummary.totalYuksuPacks)}팩
                     </span>
                   )}
                 </div>
-                <div className="mt-1 text-lg sm:text-xl font-extrabold text-sky-950 tabular-nums">
+                <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-extrabold text-sky-950 tabular-nums">
                   {formatNumber(gomtangSummary.totalYuksuSales)}
-                  <span className="text-xs font-semibold text-sky-700/80 ml-0.5">원</span>
+                  <span className="text-[11px] sm:text-xs font-semibold text-sky-700/80 ml-0.5">원</span>
                 </div>
               </div>
 
-              <div className="px-4 sm:px-5 py-3 bg-indigo-50/45">
+              <div className="px-3 sm:px-5 py-2 sm:py-3 bg-indigo-50/45 border-b sm:border-b-0 sm:border-r border-gray-100">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-indigo-800">고기곰탕 매출 누계</span>
+                  <span className="text-[11px] sm:text-xs font-bold text-indigo-800">고기 매출 누계</span>
                   {gomtangSummary.totalGogiPacks > 0 && (
-                    <span className="text-[11px] font-semibold text-indigo-700/80 tabular-nums">
+                    <span className="text-[10px] sm:text-[11px] font-semibold text-indigo-700/80 tabular-nums">
                       {formatNumber(gomtangSummary.totalGogiPacks)}팩
                     </span>
                   )}
                 </div>
-                <div className="mt-1 text-lg sm:text-xl font-extrabold text-indigo-950 tabular-nums">
+                <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-extrabold text-indigo-950 tabular-nums">
                   {formatNumber(gomtangSummary.totalGogiSales)}
-                  <span className="text-xs font-semibold text-indigo-700/80 ml-0.5">원</span>
+                  <span className="text-[11px] sm:text-xs font-semibold text-indigo-700/80 ml-0.5">원</span>
                 </div>
               </div>
 
-              <div className="px-4 sm:px-5 py-3 bg-emerald-50/55">
+              <div className="col-span-2 sm:col-span-1 px-3 sm:px-5 py-2 sm:py-3 bg-emerald-50/55 flex items-center justify-between sm:block">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-bold text-emerald-800">
                     {currentMonthLabel} 매출 누계 합계
                   </span>
                 </div>
-                <div className="mt-1 text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
+                <div className="sm:mt-1 text-lg sm:text-2xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
                   {formatNumber(gomtangSummary.totalSales)}
                   <span className="text-xs font-semibold text-emerald-600/80 ml-0.5">원</span>
                 </div>
