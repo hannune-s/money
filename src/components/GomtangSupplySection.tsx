@@ -535,88 +535,96 @@ export default function GomtangSupplySection({
         </button>
       </div>
 
-      {/* 1행: 곰탕 매입 누계 (모바일 2칸+1줄 합계, PC 3칸) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 border-b border-gray-100">
-        <div className="px-3 sm:px-5 py-2 sm:py-3 bg-amber-50/50 border-b sm:border-b-0 border-r border-gray-100">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-bold text-amber-800">사골 매입</span>
-            <span className="text-[10px] sm:text-[11px] font-semibold text-amber-700/80 tabular-nums">
-              {monthSummary.totalBoneKg}kg
-            </span>
-          </div>
-          <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-extrabold text-amber-950 tabular-nums">
-            {formatNumber(monthSummary.totalBoneAmount)}
-            <span className="text-[11px] sm:text-xs font-semibold text-amber-700/80 ml-0.5">원</span>
-          </div>
-        </div>
-
-        <div className="px-3 sm:px-5 py-2 sm:py-3 bg-rose-50/45 border-b sm:border-b-0 sm:border-r border-gray-100">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-bold text-rose-800">고기 매입</span>
-            <span className="text-[10px] sm:text-[11px] font-semibold text-rose-700/80 tabular-nums">
-              {monthSummary.totalMeatKg}kg
-            </span>
-          </div>
-          <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-extrabold text-rose-950 tabular-nums">
-            {formatNumber(monthSummary.totalMeatAmount)}
-            <span className="text-[11px] sm:text-xs font-semibold text-rose-700/80 ml-0.5">원</span>
-          </div>
-        </div>
-
-        <div className="col-span-2 sm:col-span-1 px-3 sm:px-5 py-2 sm:py-3 bg-stone-100/75 flex items-center justify-between sm:block">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-xs font-bold text-stone-700">
-              {currentMonthLabel} 매입 누계 (계산서)
-            </span>
-          </div>
-          <div className="sm:mt-1 text-base sm:text-2xl font-extrabold text-stone-900 tabular-nums tracking-tight">
-            {formatNumber(monthSummary.totalPurchase)}
-            <span className="text-xs font-semibold text-stone-500 ml-0.5">원</span>
-          </div>
-        </div>
-      </div>
-
-      {/* 2행: 곰탕 매출 누계 (모바일 2칸+1줄 합계, PC 3칸) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 border-b border-gray-100">
-        <div className="px-3 sm:px-5 py-2 sm:py-3 bg-sky-50/45 border-b sm:border-b-0 border-r border-gray-100">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-bold text-sky-800">육수 매출 누계</span>
-            {monthSummary.totalYuksuPacks > 0 && (
-              <span className="text-[10px] sm:text-[11px] font-semibold text-sky-700/80 tabular-nums">
-                {formatNumber(monthSummary.totalYuksuPacks)}팩
+      {/* 월 누계: 매입 카드(앰버) / 매출 카드(블루) 확실히 분리 */}
+      <div className="p-3.5 sm:p-4 bg-white border-b border-gray-100 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 tabular-nums">
+        {/* 매입 누계 카드 (앰버 1색 통일) */}
+        <div className="rounded-xl border border-amber-200 bg-amber-50/55 overflow-hidden">
+          <div className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+              <span className="text-xs sm:text-sm font-extrabold text-amber-950">
+                {currentMonthLabel} 매입 누계
               </span>
-            )}
-          </div>
-          <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-extrabold text-sky-950 tabular-nums">
-            {formatNumber(monthSummary.totalYuksuSales)}
-            <span className="text-[11px] sm:text-xs font-semibold text-sky-700/80 ml-0.5">원</span>
-          </div>
-        </div>
-
-        <div className="px-3 sm:px-5 py-2 sm:py-3 bg-indigo-50/45 border-b sm:border-b-0 sm:border-r border-gray-100">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[11px] sm:text-xs font-bold text-indigo-800">고기 매출 누계</span>
-            {monthSummary.totalGogiPacks > 0 && (
-              <span className="text-[10px] sm:text-[11px] font-semibold text-indigo-700/80 tabular-nums">
-                {formatNumber(monthSummary.totalGogiPacks)}팩
+              <span className="text-[10px] sm:text-[11px] font-semibold text-amber-700/80">
+                계산서
               </span>
-            )}
+            </div>
+            <div className="text-lg sm:text-xl font-extrabold text-amber-950 tracking-tight">
+              {formatNumber(monthSummary.totalPurchase)}
+              <span className="text-xs font-semibold text-amber-800/80 ml-0.5">원</span>
+            </div>
           </div>
-          <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-extrabold text-indigo-950 tabular-nums">
-            {formatNumber(monthSummary.totalGogiSales)}
-            <span className="text-[11px] sm:text-xs font-semibold text-indigo-700/80 ml-0.5">원</span>
+
+          <div className="grid grid-cols-2 border-t border-amber-200/70 bg-white divide-x divide-amber-100">
+            <div className="px-3.5 py-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold text-gray-500">사골</span>
+                <span className="text-[11px] font-semibold text-amber-700">
+                  {monthSummary.totalBoneKg}kg
+                </span>
+              </div>
+              <div className="mt-0.5 text-sm sm:text-base font-extrabold text-gray-900">
+                {formatNumber(monthSummary.totalBoneAmount)}
+                <span className="text-[11px] font-semibold text-gray-400 ml-0.5">원</span>
+              </div>
+            </div>
+
+            <div className="px-3.5 py-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold text-gray-500">고기</span>
+                <span className="text-[11px] font-semibold text-amber-700">
+                  {monthSummary.totalMeatKg}kg
+                </span>
+              </div>
+              <div className="mt-0.5 text-sm sm:text-base font-extrabold text-gray-900">
+                {formatNumber(monthSummary.totalMeatAmount)}
+                <span className="text-[11px] font-semibold text-gray-400 ml-0.5">원</span>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="col-span-2 sm:col-span-1 px-3 sm:px-5 py-2 sm:py-3 bg-emerald-50/55 flex items-center justify-between sm:block">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-xs font-bold text-emerald-800">
-              {currentMonthLabel} 매출 누계 합계
-            </span>
+        {/* 매출 누계 카드 (블루 1색 통일) */}
+        <div className="rounded-xl border border-blue-200 bg-blue-50/55 overflow-hidden">
+          <div className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
+              <span className="text-xs sm:text-sm font-extrabold text-blue-950">
+                {currentMonthLabel} 매출 누계
+              </span>
+            </div>
+            <div className="text-lg sm:text-xl font-extrabold text-blue-800 tracking-tight">
+              {formatNumber(monthSummary.totalSales)}
+              <span className="text-xs font-semibold text-blue-700/80 ml-0.5">원</span>
+            </div>
           </div>
-          <div className="sm:mt-1 text-lg sm:text-2xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
-            {formatNumber(monthSummary.totalSales)}
-            <span className="text-xs font-semibold text-emerald-600/80 ml-0.5">원</span>
+
+          <div className="grid grid-cols-2 border-t border-blue-200/70 bg-white divide-x divide-blue-100">
+            <div className="px-3.5 py-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold text-gray-500">육수곰탕</span>
+                <span className="text-[11px] font-semibold text-blue-700">
+                  {formatNumber(monthSummary.totalYuksuPacks)}팩
+                </span>
+              </div>
+              <div className="mt-0.5 text-sm sm:text-base font-extrabold text-gray-900">
+                {formatNumber(monthSummary.totalYuksuSales)}
+                <span className="text-[11px] font-semibold text-gray-400 ml-0.5">원</span>
+              </div>
+            </div>
+
+            <div className="px-3.5 py-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold text-gray-500">고기곰탕</span>
+                <span className="text-[11px] font-semibold text-blue-700">
+                  {formatNumber(monthSummary.totalGogiPacks)}팩
+                </span>
+              </div>
+              <div className="mt-0.5 text-sm sm:text-base font-extrabold text-gray-900">
+                {formatNumber(monthSummary.totalGogiSales)}
+                <span className="text-[11px] font-semibold text-gray-400 ml-0.5">원</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -684,15 +692,15 @@ export default function GomtangSupplySection({
           </div>
         )}
 
-        {/* 매출 입력 먼저 배치 (자주 입력하므로 상단에 가까이) */}
+        {/* 매출 입력 먼저 배치 (블루 1색 통일) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="p-3 rounded-xl bg-sky-50/35 border border-sky-200/70 space-y-2">
+          <div className="p-3 rounded-xl bg-blue-50/35 border border-blue-200/75 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-sky-800">
+              <span className="text-xs font-bold text-blue-900">
                 육수곰탕 매출 {inputMode === 'add' ? '(+ 추가)' : '(총합 수정)'}
               </span>
               {inputMode === 'add' && (
-                <span className="text-[11px] font-semibold text-sky-700/80 tabular-nums">
+                <span className="text-[11px] font-semibold text-blue-700/80 tabular-nums">
                   누적 {currentEntry?.yuksuPacks || 0}팩 · {formatNumber(currentEntry?.yuksuSales || 0)}원
                 </span>
               )}
@@ -708,7 +716,7 @@ export default function GomtangSupplySection({
                   value={yuksuPacks}
                   onChange={(e) => setYuksuPacks(e.target.value.replace(/[^0-9]/g, ''))}
                   placeholder="0"
-                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-sky-600 outline-none"
+                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-blue-600 outline-none"
                 />
               </div>
               <div>
@@ -721,19 +729,19 @@ export default function GomtangSupplySection({
                   value={yuksuSales}
                   onChange={(e) => setYuksuSales(formatAmountInput(e.target.value))}
                   placeholder="0"
-                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-sky-600 outline-none"
+                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-blue-600 outline-none"
                 />
               </div>
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-indigo-50/35 border border-indigo-200/70 space-y-2">
+          <div className="p-3 rounded-xl bg-blue-50/35 border border-blue-200/75 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-indigo-800">
+              <span className="text-xs font-bold text-blue-900">
                 고기곰탕 매출 {inputMode === 'add' ? '(+ 추가)' : '(총합 수정)'}
               </span>
               {inputMode === 'add' && (
-                <span className="text-[11px] font-semibold text-indigo-700/80 tabular-nums">
+                <span className="text-[11px] font-semibold text-blue-700/80 tabular-nums">
                   누적 {currentEntry?.gogiPacks || 0}팩 · {formatNumber(currentEntry?.gogiSales || 0)}원
                 </span>
               )}
@@ -749,7 +757,7 @@ export default function GomtangSupplySection({
                   value={gogiPacks}
                   onChange={(e) => setGogiPacks(e.target.value.replace(/[^0-9]/g, ''))}
                   placeholder="0"
-                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-indigo-600 outline-none"
+                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-blue-600 outline-none"
                 />
               </div>
               <div>
@@ -762,18 +770,18 @@ export default function GomtangSupplySection({
                   value={gogiSales}
                   onChange={(e) => setGogiSales(formatAmountInput(e.target.value))}
                   placeholder="0"
-                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-indigo-600 outline-none"
+                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-blue-600 outline-none"
                 />
               </div>
             </div>
           </div>
         </div>
 
-        {/* 매입 입력 (사골 / 고기) */}
+        {/* 매입 입력 (앰버 1색 통일) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="p-3 rounded-xl bg-amber-50/35 border border-amber-200/70 space-y-2">
+          <div className="p-3 rounded-xl bg-amber-50/35 border border-amber-200/75 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-amber-800">
+              <span className="text-xs font-bold text-amber-900">
                 사골 매입 {inputMode === 'add' ? '(+ 추가)' : '(총합 수정)'}
               </span>
               {inputMode === 'add' && ((currentEntry?.boneKg || 0) > 0 || (currentEntry?.boneAmount || 0) > 0) && (
@@ -812,13 +820,13 @@ export default function GomtangSupplySection({
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-rose-50/35 border border-rose-200/70 space-y-2">
+          <div className="p-3 rounded-xl bg-amber-50/35 border border-amber-200/75 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-rose-800">
+              <span className="text-xs font-bold text-amber-900">
                 고기 매입 {inputMode === 'add' ? '(+ 추가)' : '(총합 수정)'}
               </span>
               {inputMode === 'add' && ((currentEntry?.meatKg || 0) > 0 || (currentEntry?.meatAmount || 0) > 0) && (
-                <span className="text-[11px] font-semibold text-rose-700/80 tabular-nums">
+                <span className="text-[11px] font-semibold text-amber-700/80 tabular-nums">
                   누적 {currentEntry?.meatKg || 0}kg · {formatNumber(currentEntry?.meatAmount || 0)}원
                 </span>
               )}
@@ -834,7 +842,7 @@ export default function GomtangSupplySection({
                   value={meatKg}
                   onChange={(e) => setMeatKg(e.target.value.replace(/[^0-9.]/g, ''))}
                   placeholder="0"
-                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-rose-600 outline-none"
+                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-amber-600 outline-none"
                 />
               </div>
               <div>
@@ -847,7 +855,7 @@ export default function GomtangSupplySection({
                   value={meatAmount}
                   onChange={(e) => setMeatAmount(formatAmountInput(e.target.value))}
                   placeholder="0"
-                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-rose-600 outline-none"
+                  className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums text-gray-900 focus:border-amber-600 outline-none"
                 />
               </div>
             </div>
