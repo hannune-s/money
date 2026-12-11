@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 
 export const HQ_SALES_STORAGE_DATE = '1970-01-12';
@@ -18,15 +18,34 @@ export interface HqDailySaleEntry {
   unitPrice: number; // 실제 판매 단가 (정상가 또는 세일가)
   regularPrice?: number; // 원래 정상가
   isSalePrice?: boolean; // 세일가 적용 여부
+  prevStockQty?: number; // 전날 이월 재고 수량 (팩, 총 생산 누계에는 미합산)
   producedQty?: number; // 당일 실제 생산(만든) 수량 (팩)
   soldQty: number;
   wasteQty: number;
+}
+
+export interface HqDailySaleAddLogItem {
+  menuId: string;
+  menuName: string;
+  unitPrice: number;
+  prevStockQty?: number;
+  producedQty?: number;
+  soldQty?: number;
+  wasteQty?: number;
+}
+
+export interface HqDailySaleAddLog {
+  id: string;
+  time: string; // HH:mm
+  items: HqDailySaleAddLogItem[];
+  memo?: string;
 }
 
 export interface HqDailySaleLog {
   id: string;
   date: string; // YYYY-MM-DD
   items: HqDailySaleEntry[];
+  addLogs?: HqDailySaleAddLog[]; // 당일 누적 추가 이력 (건별 취소용)
   memo?: string;
   createdAt: string;
 }
@@ -113,14 +132,17 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   // 공통 기간 필터 (전체 누적 또는 월별)
   const [overviewMonth, setOverviewMonth] = useState<string>('all');
 
-  // 일일 생산 · 판매 · 폐기 입력 폼
+  // 일일 전재고 · 생산 · 판매 · 폐기 입력 폼
   const [saleDate, setSaleDate] = useState(getKstDate());
+  const [prevStockQtyMap, setPrevStockQtyMap] = useState<Record<string, string>>({});
   const [producedQtyMap, setProducedQtyMap] = useState<Record<string, string>>({});
   const [soldQtyMap, setSoldQtyMap] = useState<Record<string, string>>({});
   const [wasteQtyMap, setWasteQtyMap] = useState<Record<string, string>>({});
   const [unitPriceMap, setUnitPriceMap] = useState<Record<string, string>>({});
   const [saleMemo, setSaleMemo] = useState('');
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
+  const [saleNotice, setSaleNotice] = useState<string | null>(null);
+  const isSubmittingSaleRef = useRef(false);
   const [filterLogDate, setFilterLogDate] = useState<string>('');
   const [salesPage, setSalesPage] = useState(1);
 
@@ -329,9 +351,18 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     setUnitPriceMap(next);
   };
 
-  const resetSaleForm = () => {
-    setEditingLogId(null);
-    setSaleDate(getKstDate());
+  const getKstTimeHHMM = () => {
+    const kst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    return kst.toISOString().slice(11, 16);
+  };
+
+  const showSaleToast = (msg: string) => {
+    setSaleNotice(msg);
+    setTimeout(() => setSaleNotice(null), 2200);
+  };
+
+  const clearSaleInputs = () => {
+    setPrevStockQtyMap({});
     setProducedQtyMap({});
     setSoldQtyMap({});
     setWasteQtyMap({});
@@ -339,28 +370,76 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     setSaleMemo('');
   };
 
+  const resetSaleForm = (keepDate = false) => {
+    setEditingLogId(null);
+    if (!keepDate) {
+      setSaleDate(getKstDate());
+    }
+    clearSaleInputs();
+  };
+
+  // 현재 선택한 날짜(saleDate)에 이미 저장된 당일 누적 기록 (날짜당 1건 병합 기준)
+  const currentDateLog = useMemo(() => {
+    return dailyLogs.find((l) => l.date === saleDate) || null;
+  }, [dailyLogs, saleDate]);
+
+  // 선택 날짜 직전 기록에서 남은 이월 재고 자동 계산 (메뉴별)
+  const prevDayCarryover = useMemo(() => {
+    const earlier = dailyLogs
+      .filter((l) => l.date < saleDate)
+      .sort((a, b) => b.date.localeCompare(a.date));
+    if (earlier.length === 0) return { date: '', map: {} as Record<string, number>, total: 0 };
+    const latest = earlier[0];
+    const map: Record<string, number> = {};
+    let total = 0;
+    (latest.items || []).forEach((it) => {
+      const avail = (Number(it.prevStockQty) || 0) + (Number(it.producedQty) || 0);
+      const remain = avail - (Number(it.soldQty) || 0) - (Number(it.wasteQty) || 0);
+      if (remain > 0) {
+        map[it.menuId] = remain;
+        total += remain;
+      }
+    });
+    return { date: latest.date, map, total };
+  }, [dailyLogs, saleDate]);
+
+  const handleLoadPrevCarryover = () => {
+    if (prevDayCarryover.total <= 0) return;
+    const next: Record<string, string> = {};
+    Object.entries(prevDayCarryover.map).forEach(([menuId, qty]) => {
+      if (qty > 0) next[menuId] = String(qty);
+    });
+    setPrevStockQtyMap(next);
+    showSaleToast(`${prevDayCarryover.date.slice(5)} 잔여 ${prevDayCarryover.total}팩 불러옴`);
+  };
+
   const saleFormPreview = useMemo(() => {
+    let prevStockPacks = 0;
     let producedPacks = 0;
     let soldPacks = 0;
     let wastePacks = 0;
     let revenue = 0;
     let wasteLoss = 0;
     menus.forEach((m) => {
+      const psq = parseInt(prevStockQtyMap[m.id] || '0', 10) || 0;
       const pq = parseInt(producedQtyMap[m.id] || '0', 10) || 0;
       const sq = parseInt(soldQtyMap[m.id] || '0', 10) || 0;
       const wq = parseInt(wasteQtyMap[m.id] || '0', 10) || 0;
       const appliedPrice = getAppliedUnitPrice(m);
+      prevStockPacks += psq;
       producedPacks += pq;
       soldPacks += sq;
       wastePacks += wq;
       revenue += sq * appliedPrice;
       wasteLoss += wq * m.price;
     });
-    return { producedPacks, soldPacks, wastePacks, revenue, wasteLoss };
-  }, [menus, producedQtyMap, soldQtyMap, wasteQtyMap, unitPriceMap]);
+    return { prevStockPacks, producedPacks, soldPacks, wastePacks, revenue, wasteLoss };
+  }, [menus, prevStockQtyMap, producedQtyMap, soldQtyMap, wasteQtyMap, unitPriceMap]);
 
   const handleSaveSaleLog = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingSaleRef.current || saving) return;
+
     const items: HqDailySaleEntry[] = menus
       .map((m) => {
         const appliedPrice = getAppliedUnitPrice(m);
@@ -371,50 +450,215 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
           unitPrice: appliedPrice,
           regularPrice: m.price,
           isSalePrice: isSale,
+          prevStockQty: Math.max(0, parseInt(prevStockQtyMap[m.id] || '0', 10) || 0),
           producedQty: Math.max(0, parseInt(producedQtyMap[m.id] || '0', 10) || 0),
           soldQty: Math.max(0, parseInt(soldQtyMap[m.id] || '0', 10) || 0),
           wasteQty: Math.max(0, parseInt(wasteQtyMap[m.id] || '0', 10) || 0),
         };
       })
-      .filter((it) => (it.producedQty || 0) > 0 || it.soldQty > 0 || it.wasteQty > 0);
+      .filter(
+        (it) =>
+          (it.prevStockQty || 0) > 0 ||
+          (it.producedQty || 0) > 0 ||
+          it.soldQty > 0 ||
+          it.wasteQty > 0
+      );
 
     if (items.length === 0) {
-      alert('생산, 판매, 또는 폐기 수량을 1개 이상 입력해주세요.');
+      alert('전재고, 생산, 판매, 또는 폐기 수량을 1개 이상 입력해주세요.');
       return;
     }
 
-    let nextLogs: HqDailySaleLog[];
-    if (editingLogId) {
-      nextLogs = dailyLogs.map((log) =>
-        log.id === editingLogId
-          ? { ...log, date: saleDate, items, memo: saleMemo.trim() }
-          : log
-      );
-    } else {
-      const newLog: HqDailySaleLog = {
-        id: `sale-${Date.now()}`,
-        date: saleDate,
-        items,
-        memo: saleMemo.trim(),
-        createdAt: new Date().toISOString(),
-      };
-      nextLogs = [newLog, ...dailyLogs];
-    }
+    isSubmittingSaleRef.current = true;
+    try {
+      let nextLogs: HqDailySaleLog[];
 
-    nextLogs.sort((a, b) => b.date.localeCompare(a.date));
-    await saveAllToDb({ menus, dailyLogs: nextLogs, brewBatches });
-    resetSaleForm();
+      if (editingLogId) {
+        // 수정 모드: 해당 날짜 기록을 입력된 총합으로 덮어쓰기
+        nextLogs = dailyLogs.map((log) =>
+          log.id === editingLogId
+            ? {
+                ...log,
+                date: saleDate,
+                items,
+                addLogs: [], // 직접 합계 수정 시 개별 추가 로그 초기화로 정합성 유지
+                memo: saleMemo.trim(),
+              }
+            : log
+        );
+        nextLogs.sort((a, b) => b.date.localeCompare(a.date));
+        await saveAllToDb({ menus, dailyLogs: nextLogs, brewBatches });
+        resetSaleForm(true);
+        showSaleToast('당일 합계 수정 완료');
+      } else {
+        // 기본 누적 추가(+) 모드: 같은 날짜 기록이 있으면 자동 합산, 없으면 새로 생성
+        const addLogEntry: HqDailySaleAddLog = {
+          id: `add-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          time: getKstTimeHHMM(),
+          items: items.map((it) => ({
+            menuId: it.menuId,
+            menuName: it.menuName,
+            unitPrice: it.unitPrice,
+            ...(it.prevStockQty ? { prevStockQty: it.prevStockQty } : {}),
+            ...(it.producedQty ? { producedQty: it.producedQty } : {}),
+            ...(it.soldQty ? { soldQty: it.soldQty } : {}),
+            ...(it.wasteQty ? { wasteQty: it.wasteQty } : {}),
+          })),
+          ...(saleMemo.trim() ? { memo: saleMemo.trim() } : {}),
+        };
+
+        const existingForDate = dailyLogs.find((l) => l.date === saleDate);
+
+        if (existingForDate) {
+          const mergedItems: HqDailySaleEntry[] = existingForDate.items.map((it) => ({ ...it }));
+
+          items.forEach((incoming) => {
+            const idx = mergedItems.findIndex((it) => it.menuId === incoming.menuId);
+            if (idx >= 0) {
+              const prev = mergedItems[idx];
+              const prevSold = Number(prev.soldQty) || 0;
+              const addSold = Number(incoming.soldQty) || 0;
+              const totalSold = prevSold + addSold;
+
+              let nextUnitPrice = prev.unitPrice;
+              if (addSold > 0) {
+                if (prevSold === 0) {
+                  nextUnitPrice = incoming.unitPrice;
+                } else if (prev.unitPrice !== incoming.unitPrice) {
+                  nextUnitPrice = Math.round(
+                    (prevSold * prev.unitPrice + addSold * incoming.unitPrice) / totalSold
+                  );
+                }
+              }
+
+              const regPrice = prev.regularPrice ?? incoming.regularPrice ?? nextUnitPrice;
+              mergedItems[idx] = {
+                ...prev,
+                menuName: incoming.menuName,
+                unitPrice: nextUnitPrice,
+                regularPrice: regPrice,
+                isSalePrice: nextUnitPrice !== regPrice,
+                prevStockQty: (Number(prev.prevStockQty) || 0) + (Number(incoming.prevStockQty) || 0),
+                producedQty: (Number(prev.producedQty) || 0) + (Number(incoming.producedQty) || 0),
+                soldQty: totalSold,
+                wasteQty: (Number(prev.wasteQty) || 0) + (Number(incoming.wasteQty) || 0),
+              };
+            } else {
+              mergedItems.push(incoming);
+            }
+          });
+
+          const trimmedMemo = saleMemo.trim();
+          const prevMemo = (existingForDate.memo || '').trim();
+          const nextMemo =
+            trimmedMemo && prevMemo
+              ? prevMemo.includes(trimmedMemo)
+                ? prevMemo
+                : `${prevMemo} / ${trimmedMemo}`
+              : trimmedMemo || prevMemo;
+
+          const mergedLog: HqDailySaleLog = {
+            ...existingForDate,
+            items: mergedItems,
+            addLogs: [addLogEntry, ...(existingForDate.addLogs || [])],
+            memo: nextMemo,
+          };
+
+          nextLogs = dailyLogs.map((l) => (l.id === existingForDate.id ? mergedLog : l));
+        } else {
+          const newLog: HqDailySaleLog = {
+            id: `sale-${Date.now()}`,
+            date: saleDate,
+            items,
+            addLogs: [addLogEntry],
+            memo: saleMemo.trim(),
+            createdAt: new Date().toISOString(),
+          };
+          nextLogs = [newLog, ...dailyLogs];
+        }
+
+        nextLogs.sort((a, b) => b.date.localeCompare(a.date));
+        clearSaleInputs();
+        await saveAllToDb({ menus, dailyLogs: nextLogs, brewBatches });
+        showSaleToast('당일 합계에 추가 완료');
+      }
+    } finally {
+      isSubmittingSaleRef.current = false;
+    }
+  };
+
+  // 당일 개별 누적 추가 기록 1건 취소 (합계에서 자동 차감)
+  const handleRemoveAddLog = async (logId: string, addLogId: string) => {
+    if (isSubmittingSaleRef.current || saving) return;
+    const targetDayLog = dailyLogs.find((l) => l.id === logId);
+    if (!targetDayLog || !targetDayLog.addLogs) return;
+    const targetAdd = targetDayLog.addLogs.find((a) => a.id === addLogId);
+    if (!targetAdd) return;
+
+    isSubmittingSaleRef.current = true;
+    try {
+      const updatedItems: HqDailySaleEntry[] = targetDayLog.items
+        .map((it) => {
+          const delta = targetAdd.items.find((d) => d.menuId === it.menuId);
+          if (!delta) return it;
+          return {
+            ...it,
+            prevStockQty: Math.max(0, (Number(it.prevStockQty) || 0) - (delta.prevStockQty || 0)),
+            producedQty: Math.max(0, (Number(it.producedQty) || 0) - (delta.producedQty || 0)),
+            soldQty: Math.max(0, (Number(it.soldQty) || 0) - (delta.soldQty || 0)),
+            wasteQty: Math.max(0, (Number(it.wasteQty) || 0) - (delta.wasteQty || 0)),
+          };
+        })
+        .filter(
+          (it) =>
+            (it.prevStockQty || 0) > 0 ||
+            (it.producedQty || 0) > 0 ||
+            it.soldQty > 0 ||
+            it.wasteQty > 0
+        );
+
+      const remainingAddLogs = targetDayLog.addLogs.filter((a) => a.id !== addLogId);
+
+      let nextLogs: HqDailySaleLog[];
+      if (updatedItems.length === 0) {
+        nextLogs = dailyLogs.filter((l) => l.id !== logId);
+      } else {
+        nextLogs = dailyLogs.map((l) =>
+          l.id === logId ? { ...l, items: updatedItems, addLogs: remainingAddLogs } : l
+        );
+      }
+
+      await saveAllToDb({ menus, dailyLogs: nextLogs, brewBatches });
+      showSaleToast('선택 건 취소됨');
+    } finally {
+      isSubmittingSaleRef.current = false;
+    }
+  };
+
+  const formatAddLogSummary = (addLog: HqDailySaleAddLog) => {
+    return addLog.items
+      .map((it) => {
+        const parts: string[] = [];
+        if (it.prevStockQty) parts.push(`전재고 ${it.prevStockQty}`);
+        if (it.producedQty) parts.push(`생산 ${it.producedQty}`);
+        if (it.soldQty) parts.push(`판매 ${it.soldQty}`);
+        if (it.wasteQty) parts.push(`폐기 ${it.wasteQty}`);
+        return `${it.menuName} ${parts.join(' ')}`;
+      })
+      .join(' · ');
   };
 
   const handleEditSaleLog = (log: HqDailySaleLog) => {
     setActiveTab('sales');
     setEditingLogId(log.id);
     setSaleDate(log.date);
+    const nextPrevStock: Record<string, string> = {};
     const nextProd: Record<string, string> = {};
     const nextSold: Record<string, string> = {};
     const nextWaste: Record<string, string> = {};
     const nextPrice: Record<string, string> = {};
     log.items.forEach((it) => {
+      if ((it.prevStockQty || 0) > 0) nextPrevStock[it.menuId] = String(it.prevStockQty);
       if ((it.producedQty || 0) > 0) nextProd[it.menuId] = String(it.producedQty);
       if (it.soldQty > 0) nextSold[it.menuId] = String(it.soldQty);
       if (it.wasteQty > 0) nextWaste[it.menuId] = String(it.wasteQty);
@@ -422,6 +666,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
         nextPrice[it.menuId] = formatNumber(it.unitPrice);
       }
     });
+    setPrevStockQtyMap(nextPrevStock);
     setProducedQtyMap(nextProd);
     setSoldQtyMap(nextSold);
     setWasteQtyMap(nextWaste);
@@ -434,7 +679,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     if (!confirm('이 일일 생산·판매·폐기 기록을 삭제하시겠습니까?')) return;
     const nextLogs = dailyLogs.filter((l) => l.id !== id);
     await saveAllToDb({ menus, dailyLogs: nextLogs, brewBatches });
-    if (editingLogId === id) resetSaleForm();
+    if (editingLogId === id) resetSaleForm(true);
   };
 
   // ==================== 사골 · 고기 끓임 · 냉동 소분 · 원가 계산 로직 ====================
@@ -1127,11 +1372,27 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* 입력 폼 (좌측 7칸) */}
           <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-200 p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-2 pb-4 border-b border-gray-100">
-              <h3 className="text-sm sm:text-base font-bold text-gray-900">
-                {editingLogId ? '일일 기록 수정' : '일일 생산 · 판매 · 폐기 입력'}
-              </h3>
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center justify-between gap-2 pb-4 border-b border-gray-100 flex-wrap">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-gray-900">
+                  {editingLogId ? '일일 합계 직접 수정' : '일일 전재고 · 생산 · 판매 · 폐기'}
+                </h3>
+                {!editingLogId && (
+                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md">
+                    누적 추가
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {!editingLogId && prevDayCarryover.total > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleLoadPrevCarryover}
+                    className="px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200/80 transition-colors"
+                  >
+                    어제 재고 불러오기 ({prevDayCarryover.total}팩)
+                  </button>
+                )}
                 {menus.some((m) => m.salePrice && m.salePrice > 0) && (
                   <>
                     <button
@@ -1153,7 +1414,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 {editingLogId && (
                   <button
                     type="button"
-                    onClick={resetSaleForm}
+                    onClick={() => resetSaleForm(true)}
                     className="px-2.5 py-1 rounded-md text-xs font-semibold text-gray-500 hover:bg-gray-100"
                   >
                     취소
@@ -1189,9 +1450,48 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 </div>
               </div>
 
-              {/* 메뉴별 입력 리스트 (생산 · 판매 · 폐기) */}
+              {/* 수정 모드 안내 배너 또는 당일 누적 현황 요약 바 */}
+              {editingLogId ? (
+                <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-xs font-semibold text-amber-900">
+                  합계 직접 수정 모드 — 입력한 숫자로 {saleDate} 기록을 덮어씁니다.
+                </div>
+              ) : currentDateLog ? (
+                <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50/45 border border-emerald-200/75 flex items-center justify-between gap-2 flex-wrap tabular-nums">
+                  <div className="flex items-center gap-2 flex-wrap text-xs">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold">
+                      {saleDate.slice(5).replace('-', '/')} 당일 누적
+                    </span>
+                    <span className="font-bold text-emerald-950">
+                      매출{' '}
+                      <strong className="text-emerald-700 font-extrabold">
+                        {formatNumber(
+                          currentDateLog.items.reduce(
+                            (acc, it) => acc + (Number(it.soldQty) || 0) * (Number(it.unitPrice) || 0),
+                            0
+                          )
+                        )}
+                        원
+                      </strong>
+                    </span>
+                    <span className="text-gray-500">
+                      · 판매{' '}
+                      {currentDateLog.items.reduce((acc, it) => acc + (Number(it.soldQty) || 0), 0)}팩
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleEditSaleLog(currentDateLog)}
+                    className="px-2.5 py-1 rounded-md text-xs font-semibold text-gray-600 bg-white border border-gray-200 hover:bg-gray-100 transition-colors"
+                  >
+                    합계 직접 수정
+                  </button>
+                </div>
+              ) : null}
+
+              {/* 메뉴별 입력 리스트 (전재고 · 생산 · 판매 · 폐기) */}
               <div className="divide-y divide-gray-100 border-t border-b border-gray-200">
                 {menus.map((m) => {
+                  const psq = prevStockQtyMap[m.id] || '';
                   const pq = producedQtyMap[m.id] || '';
                   const sq = soldQtyMap[m.id] || '';
                   const wq = wasteQtyMap[m.id] || '';
@@ -1203,131 +1503,193 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                       ? unitPriceMap[m.id]
                       : formatNumber(m.price);
 
+                  // 당일 누적된 이 메뉴의 실시간 재고 현황 (추가 모드에서만 참고 표시)
+                  const savedItem = !editingLogId
+                    ? currentDateLog?.items.find((it) => it.menuId === m.id) || null
+                    : null;
+                  const savedPrev = Number(savedItem?.prevStockQty) || 0;
+                  const savedProd = Number(savedItem?.producedQty) || 0;
+                  const savedSold = Number(savedItem?.soldQty) || 0;
+                  const savedWaste = Number(savedItem?.wasteQty) || 0;
+                  const savedRemain = savedPrev + savedProd - savedSold - savedWaste;
+
                   return (
                     <div key={m.id} className="py-3.5 space-y-2.5">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-gray-900">{m.name}</span>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap min-w-0">
+                          <span className="text-sm font-bold text-gray-900">{m.name}</span>
+                          {isSaleApplied && (
+                            <span className="text-[11px] font-semibold text-rose-600">
+                              세일 적용
+                            </span>
+                          )}
+                          {savedItem && (
+                            <span className="text-[11px] text-gray-500 tabular-nums">
+                              {savedPrev > 0 ? `전재고 ${savedPrev} · ` : ''}
+                              {savedProd > 0 ? `생산 ${savedProd} · ` : ''}
+                              {savedSold > 0 ? `판매 ${savedSold} · ` : ''}
+                              {savedWaste > 0 ? `폐기 ${savedWaste} · ` : ''}
+                              <strong
+                                className={
+                                  savedRemain > 0
+                                    ? 'text-sky-700'
+                                    : savedRemain === 0
+                                    ? 'text-gray-600'
+                                    : 'text-rose-600'
+                                }
+                              >
+                                남은 {savedRemain}팩
+                              </strong>
+                            </span>
+                          )}
+                        </div>
+                        {sqNum > 0 && (
+                          <div className="text-xs font-bold text-emerald-700 tabular-nums">
+                            +{formatNumber(sqNum * appliedPrice)}원
                             {isSaleApplied && (
-                              <span className="text-[11px] font-semibold text-rose-600">
-                                세일 적용
+                              <span className="text-gray-400 font-normal line-through ml-1.5">
+                                {formatNumber(sqNum * m.price)}원
                               </span>
                             )}
                           </div>
-                          {sqNum > 0 && (
-                            <div className="text-xs font-semibold text-emerald-700 tabular-nums mt-0.5">
-                              {formatNumber(sqNum * appliedPrice)}원
-                              {isSaleApplied && (
-                                <span className="text-gray-400 font-normal line-through ml-1.5">
-                                  {formatNumber(sqNum * m.price)}원
-                                </span>
-                              )}
-                            </div>
-                          )}
+                        )}
+                      </div>
+
+                      {/* 4칸 스텝퍼: 전재고 · 생산 · 판매 · 폐기 */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {/* 전재고 (이월 재고) */}
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[11px] font-bold text-sky-700">전재고</span>
+                          <div className="inline-flex items-center justify-between border border-sky-200 bg-sky-50/35 rounded-lg overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setPrevStockQtyMap, m.id, -1)}
+                              className="w-7 h-7 text-sky-800 hover:bg-sky-100/70 font-semibold shrink-0"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={psq}
+                              onChange={(e) =>
+                                setPrevStockQtyMap((prev) => ({
+                                  ...prev,
+                                  [m.id]: e.target.value.replace(/[^0-9]/g, ''),
+                                }))
+                              }
+                              placeholder="0"
+                              className="w-full min-w-0 h-7 text-center text-sm font-bold text-sky-950 bg-white tabular-nums outline-none border-x border-sky-100"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setPrevStockQtyMap, m.id, 1)}
+                              className="w-7 h-7 text-sky-900 hover:bg-sky-100/70 font-semibold shrink-0"
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="flex items-center gap-3 flex-wrap">
-                          {/* 실제 생산 수량 (오늘 만든 팩) */}
-                          <div className="flex items-center gap-1">
-                            <span className="text-xs font-semibold text-amber-700">생산</span>
-                            <div className="inline-flex items-center border border-amber-200 bg-amber-50/30 rounded-lg overflow-hidden">
-                              <button
-                                type="button"
-                                onClick={() => adjustQty(setProducedQtyMap, m.id, -1)}
-                                className="w-7 h-7 text-amber-800 hover:bg-amber-50 font-semibold"
-                              >
-                                −
-                              </button>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={pq}
-                                onChange={(e) =>
-                                  setProducedQtyMap((prev) => ({
-                                    ...prev,
-                                    [m.id]: e.target.value.replace(/[^0-9]/g, ''),
-                                  }))
-                                }
-                                placeholder="0"
-                                className="w-10 h-7 text-center text-sm font-bold text-amber-950 bg-white tabular-nums outline-none border-x border-amber-100"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => adjustQty(setProducedQtyMap, m.id, 1)}
-                                className="w-7 h-7 text-amber-900 hover:bg-amber-50 font-semibold"
-                              >
-                                +
-                              </button>
-                            </div>
+                        {/* 생산 (오늘 만든 팩) */}
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[11px] font-bold text-amber-700">생산</span>
+                          <div className="inline-flex items-center justify-between border border-amber-200 bg-amber-50/35 rounded-lg overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setProducedQtyMap, m.id, -1)}
+                              className="w-7 h-7 text-amber-800 hover:bg-amber-100/70 font-semibold shrink-0"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={pq}
+                              onChange={(e) =>
+                                setProducedQtyMap((prev) => ({
+                                  ...prev,
+                                  [m.id]: e.target.value.replace(/[^0-9]/g, ''),
+                                }))
+                              }
+                              placeholder="0"
+                              className="w-full min-w-0 h-7 text-center text-sm font-bold text-amber-950 bg-white tabular-nums outline-none border-x border-amber-100"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setProducedQtyMap, m.id, 1)}
+                              className="w-7 h-7 text-amber-900 hover:bg-amber-100/70 font-semibold shrink-0"
+                            >
+                              +
+                            </button>
                           </div>
+                        </div>
 
-                          {/* 판매 수량 */}
-                          <div className="flex items-center gap-1">
-                            <span className="text-xs font-semibold text-emerald-700">판매</span>
-                            <div className="inline-flex items-center border border-gray-200 rounded-lg overflow-hidden">
-                              <button
-                                type="button"
-                                onClick={() => adjustQty(setSoldQtyMap, m.id, -1)}
-                                className="w-7 h-7 text-gray-600 hover:bg-gray-50 font-semibold"
-                              >
-                                −
-                              </button>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={sq}
-                                onChange={(e) =>
-                                  setSoldQtyMap((prev) => ({
-                                    ...prev,
-                                    [m.id]: e.target.value.replace(/[^0-9]/g, ''),
-                                  }))
-                                }
-                                placeholder="0"
-                                className="w-10 h-7 text-center text-sm font-bold text-gray-900 tabular-nums outline-none border-x border-gray-100"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => adjustQty(setSoldQtyMap, m.id, 1)}
-                                className="w-7 h-7 text-gray-900 hover:bg-gray-50 font-semibold"
-                              >
-                                +
-                              </button>
-                            </div>
+                        {/* 판매 */}
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[11px] font-bold text-emerald-700">판매</span>
+                          <div className="inline-flex items-center justify-between border border-emerald-200 bg-emerald-50/35 rounded-lg overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setSoldQtyMap, m.id, -1)}
+                              className="w-7 h-7 text-emerald-800 hover:bg-emerald-100/70 font-semibold shrink-0"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={sq}
+                              onChange={(e) =>
+                                setSoldQtyMap((prev) => ({
+                                  ...prev,
+                                  [m.id]: e.target.value.replace(/[^0-9]/g, ''),
+                                }))
+                              }
+                              placeholder="0"
+                              className="w-full min-w-0 h-7 text-center text-sm font-bold text-emerald-950 bg-white tabular-nums outline-none border-x border-emerald-100"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setSoldQtyMap, m.id, 1)}
+                              className="w-7 h-7 text-emerald-900 hover:bg-emerald-100/70 font-semibold shrink-0"
+                            >
+                              +
+                            </button>
                           </div>
+                        </div>
 
-                          {/* 폐기 수량 */}
-                          <div className="flex items-center gap-1">
-                            <span className="text-xs font-semibold text-rose-500">폐기</span>
-                            <div className="inline-flex items-center border border-gray-200 rounded-lg overflow-hidden">
-                              <button
-                                type="button"
-                                onClick={() => adjustQty(setWasteQtyMap, m.id, -1)}
-                                className="w-7 h-7 text-gray-600 hover:bg-gray-50 font-semibold"
-                              >
-                                −
-                              </button>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={wq}
-                                onChange={(e) =>
-                                  setWasteQtyMap((prev) => ({
-                                    ...prev,
-                                    [m.id]: e.target.value.replace(/[^0-9]/g, ''),
-                                  }))
-                                }
-                                placeholder="0"
-                                className="w-10 h-7 text-center text-sm font-bold text-rose-600 tabular-nums outline-none border-x border-gray-100"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => adjustQty(setWasteQtyMap, m.id, 1)}
-                                className="w-7 h-7 text-rose-600 hover:bg-gray-50 font-semibold"
-                              >
-                                +
-                              </button>
-                            </div>
+                        {/* 폐기 */}
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[11px] font-bold text-rose-500">폐기</span>
+                          <div className="inline-flex items-center justify-between border border-rose-200/80 bg-rose-50/30 rounded-lg overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setWasteQtyMap, m.id, -1)}
+                              className="w-7 h-7 text-rose-700 hover:bg-rose-100/70 font-semibold shrink-0"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={wq}
+                              onChange={(e) =>
+                                setWasteQtyMap((prev) => ({
+                                  ...prev,
+                                  [m.id]: e.target.value.replace(/[^0-9]/g, ''),
+                                }))
+                              }
+                              placeholder="0"
+                              className="w-full min-w-0 h-7 text-center text-sm font-bold text-rose-600 bg-white tabular-nums outline-none border-x border-rose-100"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(setWasteQtyMap, m.id, 1)}
+                              className="w-7 h-7 text-rose-700 hover:bg-rose-100/70 font-semibold shrink-0"
+                            >
+                              +
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -1400,8 +1762,13 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
               </div>
 
               {/* 합계 + 저장 */}
-              <div className="flex items-center justify-between gap-2 text-xs sm:text-sm tabular-nums pt-1">
+              <div className="flex items-center justify-between gap-2 text-xs sm:text-sm tabular-nums pt-1 flex-wrap">
                 <div className="flex items-center gap-3 flex-wrap">
+                  {saleFormPreview.prevStockPacks > 0 && (
+                    <span className="text-sky-700 font-semibold">
+                      전재고 {formatNumber(saleFormPreview.prevStockPacks)}팩
+                    </span>
+                  )}
                   {saleFormPreview.producedPacks > 0 && (
                     <span className="text-amber-800 font-semibold">
                       생산 {formatNumber(saleFormPreview.producedPacks)}팩
@@ -1422,20 +1789,69 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                       {formatNumber(saleFormPreview.wasteLoss)}원)
                     </span>
                   )}
+                  {saleNotice && (
+                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                      {saleNotice}
+                    </span>
+                  )}
                 </div>
               </div>
 
               <button
                 type="submit"
-                disabled={saving}
-                className="w-full py-3 bg-gray-900 hover:bg-black disabled:bg-gray-300 text-white font-semibold rounded-xl text-sm transition-colors"
+                disabled={
+                  saving ||
+                  (!editingLogId &&
+                    saleFormPreview.prevStockPacks === 0 &&
+                    saleFormPreview.producedPacks === 0 &&
+                    saleFormPreview.soldPacks === 0 &&
+                    saleFormPreview.wastePacks === 0)
+                }
+                className={`w-full py-3 disabled:bg-gray-300 text-white font-semibold rounded-xl text-sm transition-colors ${
+                  editingLogId
+                    ? 'bg-gray-900 hover:bg-black'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
               >
                 {saving
                   ? '저장 중...'
                   : editingLogId
-                  ? '수정 저장'
-                  : '일일 생산 · 판매 · 폐기 저장'}
+                  ? '당일 합계 수정 저장'
+                  : '+ 당일 합계에 추가'}
               </button>
+
+              {/* 당일 건별 누적 추가 기록 (오타 시 한 클릭 취소) */}
+              {!editingLogId && currentDateLog?.addLogs && currentDateLog.addLogs.length > 0 && (
+                <div className="pt-2.5 border-t border-gray-100">
+                  <div className="text-[11px] font-bold text-gray-400 mb-1.5">
+                    {saleDate.slice(5)} 추가 기록 ({currentDateLog.addLogs.length}건 · 잘못 누른 건 × 눌러 바로 차감)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {currentDateLog.addLogs.map((addLog) => (
+                      <span
+                        key={addLog.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-50 border border-gray-200/80 text-xs text-gray-700 tabular-nums"
+                      >
+                        <span className="text-[11px] font-semibold text-gray-400">
+                          {addLog.time}
+                        </span>
+                        <span className="font-semibold text-gray-800">
+                          {formatAddLogSummary(addLog)}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleRemoveAddLog(currentDateLog.id, addLog.id)}
+                          title="이 건 취소 (합계에서 자동 차감)"
+                          className="ml-0.5 text-gray-400 hover:text-rose-600 font-bold leading-none px-0.5"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </form>
           </div>
 
@@ -1479,6 +1895,10 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
               <div className="space-y-3">
                 <div className="divide-y divide-gray-100 border-t border-b border-gray-200">
                   {paginatedSalesLogs.map((log) => {
+                    const logPrevStock = log.items.reduce(
+                      (acc, it) => acc + (Number(it.prevStockQty) || 0),
+                      0
+                    );
                     const logProduced = log.items.reduce(
                       (acc, it) => acc + (Number(it.producedQty) || 0),
                       0
@@ -1496,6 +1916,11 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 tabular-nums flex-wrap">
                             <span className="text-xs font-bold text-gray-900">{log.date}</span>
+                            {logPrevStock > 0 && (
+                              <span className="text-xs font-bold text-sky-700">
+                                전재고 {logPrevStock}
+                              </span>
+                            )}
                             {logProduced > 0 && (
                               <span className="text-xs font-bold text-amber-800">
                                 생산 {logProduced}팩
@@ -1534,13 +1959,21 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                             const isSale =
                               it.isSalePrice ||
                               (it.regularPrice && it.unitPrice !== it.regularPrice);
+                            const psq = Number(it.prevStockQty) || 0;
                             const pq = Number(it.producedQty) || 0;
+                            const avail = psq + pq;
+                            const remain = avail - (Number(it.soldQty) || 0) - (Number(it.wasteQty) || 0);
                             return (
                               <span key={it.menuId}>
                                 {it.menuName}
                                 {isSale && it.soldQty > 0 && (
                                   <span className="text-rose-600 ml-0.5">
                                     ({formatNumber(it.unitPrice)})
+                                  </span>
+                                )}
+                                {psq > 0 && (
+                                  <span className="text-sky-700 font-semibold ml-1">
+                                    전재고 {psq}
                                   </span>
                                 )}
                                 {pq > 0 && (
@@ -1553,6 +1986,19 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                                 )}
                                 {it.wasteQty > 0 && (
                                   <span className="text-rose-600 ml-1">폐기 {it.wasteQty}</span>
+                                )}
+                                {avail > 0 && (
+                                  <span
+                                    className={`ml-1 font-semibold ${
+                                      remain > 0
+                                        ? 'text-sky-700'
+                                        : remain === 0
+                                        ? 'text-gray-400'
+                                        : 'text-rose-600'
+                                    }`}
+                                  >
+                                    (잔여 {remain})
+                                  </span>
                                 )}
                               </span>
                             );
