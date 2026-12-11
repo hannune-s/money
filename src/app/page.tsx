@@ -178,18 +178,31 @@ export default function FinancesDashboardPage() {
     let totalBoneAmount = 0;
     let totalMeatKg = 0;
     let totalMeatAmount = 0;
+    let totalYuksuPacks = 0;
+    let totalYuksuSales = 0;
+    let totalGogiPacks = 0;
+    let totalGogiSales = 0;
     gomtangMonthRecords.forEach((r) => {
       totalBoneKg += Number(r.boneKg) || 0;
       totalBoneAmount += Number(r.boneAmount) || 0;
       totalMeatKg += Number(r.meatKg) || 0;
       totalMeatAmount += Number(r.meatAmount) || 0;
+      totalYuksuPacks += Number(r.yuksuPacks) || 0;
+      totalYuksuSales += Number(r.yuksuSales) || 0;
+      totalGogiPacks += Number(r.gogiPacks) || 0;
+      totalGogiSales += Number(r.gogiSales) || 0;
     });
     return {
       totalBoneKg: Number(totalBoneKg.toFixed(1)),
       totalBoneAmount,
       totalMeatKg: Number(totalMeatKg.toFixed(1)),
       totalMeatAmount,
-      totalAmount: totalBoneAmount + totalMeatAmount,
+      totalPurchase: totalBoneAmount + totalMeatAmount,
+      totalYuksuPacks,
+      totalYuksuSales,
+      totalGogiPacks,
+      totalGogiSales,
+      totalSales: totalYuksuSales + totalGogiSales,
       count: gomtangMonthRecords.length,
     };
   }, [gomtangMonthRecords]);
@@ -321,17 +334,17 @@ export default function FinancesDashboardPage() {
         </div>
 
         <div className="p-6 sm:p-8">
-          {/* 곰탕매출 요약 카드 (읽기 전용 · 월 계산서 누계) */}
+          {/* 곰탕 매입 · 매출 요약 카드 (읽기 전용 · 월 누계) */}
           <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden mb-6 shadow-2xs">
             <div className="px-4 sm:px-5 py-3 border-b border-gray-100 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm sm:text-base font-bold text-gray-900 tracking-tight">
-                  곰탕매출
+                  곰탕 매입 · 매출
                 </h2>
                 <span className="text-xs font-semibold text-gray-400">
                   {currentMonth === 'all'
                     ? '전체 누적 합계'
-                    : `${currentMonth.split('-')[0]}년 ${currentMonthLabel} 계산서 누계`}
+                    : `${currentMonth.split('-')[0]}년 ${currentMonthLabel} 누계`}
                 </span>
               </div>
 
@@ -372,37 +385,37 @@ export default function FinancesDashboardPage() {
                   <span className="font-bold text-gray-900">
                     오늘 ({targetDate.slice(5)})
                   </span>
-                  {(gomtangTodayRecord.boneAmount > 0 || gomtangTodayRecord.boneKg > 0) && (
+                  {((gomtangTodayRecord.boneAmount || 0) + (gomtangTodayRecord.meatAmount || 0) > 0) && (
                     <span>
-                      사골 {gomtangTodayRecord.boneKg}kg{' '}
-                      <strong className="text-amber-900">
-                        {formatNumber(gomtangTodayRecord.boneAmount)}원
+                      매입{' '}
+                      <strong className="text-gray-900">
+                        {formatNumber(
+                          (gomtangTodayRecord.boneAmount || 0) + (gomtangTodayRecord.meatAmount || 0)
+                        )}
+                        원
                       </strong>
                     </span>
                   )}
-                  {(gomtangTodayRecord.meatAmount > 0 || gomtangTodayRecord.meatKg > 0) && (
+                  {((gomtangTodayRecord.yuksuSales || 0) + (gomtangTodayRecord.gogiSales || 0) > 0) && (
                     <span>
-                      고기 {gomtangTodayRecord.meatKg}kg{' '}
-                      <strong className="text-rose-800">
-                        {formatNumber(gomtangTodayRecord.meatAmount)}원
+                      매출{' '}
+                      <strong className="text-emerald-700">
+                        {formatNumber(
+                          (gomtangTodayRecord.yuksuSales || 0) + (gomtangTodayRecord.gogiSales || 0)
+                        )}
+                        원
                       </strong>
                     </span>
                   )}
                 </div>
-                <span className="font-bold text-gray-900">
-                  일 합계{' '}
-                  {formatNumber(
-                    (gomtangTodayRecord.boneAmount || 0) + (gomtangTodayRecord.meatAmount || 0)
-                  )}
-                  원
-                </span>
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-100">
-              <div className="px-4 sm:px-5 py-3.5 bg-amber-50/50">
+            {/* 1행: 매입 누계 3칸 */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-100 border-b border-gray-100">
+              <div className="px-4 sm:px-5 py-3 bg-amber-50/50">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-amber-800">사골 누계</span>
+                  <span className="text-xs font-bold text-amber-800">사골 매입 누계</span>
                   <span className="text-[11px] font-semibold text-amber-700/80 tabular-nums">
                     {gomtangSummary.totalBoneKg}kg
                   </span>
@@ -413,9 +426,9 @@ export default function FinancesDashboardPage() {
                 </div>
               </div>
 
-              <div className="px-4 sm:px-5 py-3.5 bg-rose-50/45">
+              <div className="px-4 sm:px-5 py-3 bg-rose-50/45">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-rose-800">고기 누계</span>
+                  <span className="text-xs font-bold text-rose-800">고기 매입 누계</span>
                   <span className="text-[11px] font-semibold text-rose-700/80 tabular-nums">
                     {gomtangSummary.totalMeatKg}kg
                   </span>
@@ -426,17 +439,59 @@ export default function FinancesDashboardPage() {
                 </div>
               </div>
 
-              <div className="px-4 sm:px-5 py-3.5 bg-emerald-50/55">
+              <div className="px-4 sm:px-5 py-3 bg-stone-100/75">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-stone-700">
+                    {currentMonthLabel} 매입 누계 (계산서)
+                  </span>
+                </div>
+                <div className="mt-1 text-xl sm:text-2xl font-extrabold text-stone-900 tabular-nums tracking-tight">
+                  {formatNumber(gomtangSummary.totalPurchase)}
+                  <span className="text-xs font-semibold text-stone-500 ml-0.5">원</span>
+                </div>
+              </div>
+            </div>
+
+            {/* 2행: 매출 누계 3칸 */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-100">
+              <div className="px-4 sm:px-5 py-3 bg-sky-50/45">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-sky-800">육수곰탕 매출 누계</span>
+                  {gomtangSummary.totalYuksuPacks > 0 && (
+                    <span className="text-[11px] font-semibold text-sky-700/80 tabular-nums">
+                      {formatNumber(gomtangSummary.totalYuksuPacks)}팩
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 text-lg sm:text-xl font-extrabold text-sky-950 tabular-nums">
+                  {formatNumber(gomtangSummary.totalYuksuSales)}
+                  <span className="text-xs font-semibold text-sky-700/80 ml-0.5">원</span>
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-3 bg-indigo-50/45">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-indigo-800">고기곰탕 매출 누계</span>
+                  {gomtangSummary.totalGogiPacks > 0 && (
+                    <span className="text-[11px] font-semibold text-indigo-700/80 tabular-nums">
+                      {formatNumber(gomtangSummary.totalGogiPacks)}팩
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 text-lg sm:text-xl font-extrabold text-indigo-950 tabular-nums">
+                  {formatNumber(gomtangSummary.totalGogiSales)}
+                  <span className="text-xs font-semibold text-indigo-700/80 ml-0.5">원</span>
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-3 bg-emerald-50/55">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-bold text-emerald-800">
-                    {currentMonthLabel} 누계 합계
-                  </span>
-                  <span className="text-[11px] font-semibold text-emerald-700/80 tabular-nums">
-                    {gomtangSummary.count}건
+                    {currentMonthLabel} 매출 누계 합계
                   </span>
                 </div>
                 <div className="mt-1 text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
-                  {formatNumber(gomtangSummary.totalAmount)}
+                  {formatNumber(gomtangSummary.totalSales)}
                   <span className="text-xs font-semibold text-emerald-600/80 ml-0.5">원</span>
                 </div>
               </div>
@@ -449,46 +504,68 @@ export default function FinancesDashboardPage() {
                     <thead className="bg-gray-50 text-gray-500 border-b border-gray-100">
                       <tr>
                         <th className="py-2 pl-3.5 pr-2 font-semibold">날짜</th>
-                        <th className="py-2 px-2 font-semibold text-right">사골</th>
-                        <th className="py-2 px-2 font-semibold text-right">고기</th>
-                        <th className="py-2 pl-2 pr-3.5 font-semibold text-right">합계</th>
+                        <th className="py-2 px-2 font-semibold text-right">매입 (사골/고기)</th>
+                        <th className="py-2 pl-2 pr-3.5 font-semibold text-right">매출 (육수/고기)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {paginatedGomtangRecords.map((r) => (
-                        <tr key={r.date}>
-                          <td className="py-2.5 pl-3.5 pr-2 font-bold text-gray-900 whitespace-nowrap">
-                            {r.date}
-                          </td>
-                          <td className="py-2.5 px-2 text-right text-gray-700 whitespace-nowrap">
-                            {r.boneAmount > 0 || r.boneKg > 0 ? (
-                              <>
-                                <span className="text-gray-400 mr-1">{r.boneKg}kg</span>
-                                <span className="font-semibold">
-                                  {formatNumber(r.boneAmount)}원
-                                </span>
-                              </>
-                            ) : (
-                              <span className="text-gray-300">-</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-2 text-right text-gray-700 whitespace-nowrap">
-                            {r.meatAmount > 0 || r.meatKg > 0 ? (
-                              <>
-                                <span className="text-gray-400 mr-1">{r.meatKg}kg</span>
-                                <span className="font-semibold">
-                                  {formatNumber(r.meatAmount)}원
-                                </span>
-                              </>
-                            ) : (
-                              <span className="text-gray-300">-</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 pl-2 pr-3.5 text-right font-bold text-emerald-700 whitespace-nowrap">
-                            {formatNumber((r.boneAmount || 0) + (r.meatAmount || 0))}원
-                          </td>
-                        </tr>
-                      ))}
+                      {paginatedGomtangRecords.map((r) => {
+                        const rowPurchase = (r.boneAmount || 0) + (r.meatAmount || 0);
+                        const rowSales = (r.yuksuSales || 0) + (r.gogiSales || 0);
+                        return (
+                          <tr key={r.date}>
+                            <td className="py-2.5 pl-3.5 pr-2 font-bold text-gray-900 whitespace-nowrap">
+                              {r.date}
+                            </td>
+                            <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                              {rowPurchase > 0 || r.boneKg > 0 || r.meatKg > 0 ? (
+                                <div>
+                                  <div className="font-bold text-gray-900">
+                                    {formatNumber(rowPurchase)}원
+                                  </div>
+                                  <div className="text-[11px] text-gray-400">
+                                    {r.boneAmount > 0 || r.boneKg > 0
+                                      ? `사골 ${r.boneKg}kg(${formatNumber(r.boneAmount)})`
+                                      : ''}
+                                    {(r.boneAmount > 0 || r.boneKg > 0) &&
+                                    (r.meatAmount > 0 || r.meatKg > 0)
+                                      ? ' · '
+                                      : ''}
+                                    {r.meatAmount > 0 || r.meatKg > 0
+                                      ? `고기 ${r.meatKg}kg(${formatNumber(r.meatAmount)})`
+                                      : ''}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-gray-300">-</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 pl-2 pr-3.5 text-right whitespace-nowrap">
+                              {rowSales > 0 || (r.yuksuPacks || 0) > 0 || (r.gogiPacks || 0) > 0 ? (
+                                <div>
+                                  <div className="font-bold text-emerald-700">
+                                    {formatNumber(rowSales)}원
+                                  </div>
+                                  <div className="text-[11px] text-gray-400">
+                                    {(r.yuksuSales || 0) > 0 || (r.yuksuPacks || 0) > 0
+                                      ? `육수 ${r.yuksuPacks || 0}팩(${formatNumber(r.yuksuSales || 0)})`
+                                      : ''}
+                                    {((r.yuksuSales || 0) > 0 || (r.yuksuPacks || 0) > 0) &&
+                                    ((r.gogiSales || 0) > 0 || (r.gogiPacks || 0) > 0)
+                                      ? ' · '
+                                      : ''}
+                                    {(r.gogiSales || 0) > 0 || (r.gogiPacks || 0) > 0
+                                      ? `고기 ${r.gogiPacks || 0}팩(${formatNumber(r.gogiSales || 0)})`
+                                      : ''}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-gray-300">-</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
