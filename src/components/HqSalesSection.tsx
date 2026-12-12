@@ -319,11 +319,21 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   };
 
   // ==================== 일별 판매 · 폐기 로직 ====================
+  const lastStepClickRef = useRef<Record<string, number>>({});
+
   const adjustQty = (
+    fieldKey: string,
     setter: React.Dispatch<React.SetStateAction<Record<string, string>>>,
     menuId: string,
     delta: number
   ) => {
+    const now = Date.now();
+    const lockKey = `${fieldKey}:${menuId}:${delta}`;
+    // PC 마우스 미세 더블클릭(채터링)으로 2씩 튀는 현상 방어 (120ms)
+    if (now - (lastStepClickRef.current[lockKey] || 0) < 120) {
+      return;
+    }
+    lastStepClickRef.current[lockKey] = now;
     setter((prev) => {
       const current = parseInt(prev[menuId] || '0', 10) || 0;
       const next = Math.max(0, current + delta);
@@ -1563,8 +1573,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                           <div className="inline-flex items-center justify-between border border-sky-200 bg-sky-50/35 rounded-lg overflow-hidden">
                             <button
                               type="button"
-                              onClick={() => adjustQty(setPrevStockQtyMap, m.id, -1)}
-                              className="w-7 h-7 text-sky-800 hover:bg-sky-100/70 font-semibold shrink-0"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => adjustQty('prev', setPrevStockQtyMap, m.id, -1)}
+                              className="w-7 h-7 text-sky-800 hover:bg-sky-100/70 font-semibold shrink-0 select-none touch-manipulation"
                             >
                               −
                             </button>
@@ -1583,8 +1594,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                             />
                             <button
                               type="button"
-                              onClick={() => adjustQty(setPrevStockQtyMap, m.id, 1)}
-                              className="w-7 h-7 text-sky-900 hover:bg-sky-100/70 font-semibold shrink-0"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => adjustQty('prev', setPrevStockQtyMap, m.id, 1)}
+                              className="w-7 h-7 text-sky-900 hover:bg-sky-100/70 font-semibold shrink-0 select-none touch-manipulation"
                             >
                               +
                             </button>
@@ -1597,8 +1609,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                           <div className="inline-flex items-center justify-between border border-amber-200 bg-amber-50/35 rounded-lg overflow-hidden">
                             <button
                               type="button"
-                              onClick={() => adjustQty(setProducedQtyMap, m.id, -1)}
-                              className="w-7 h-7 text-amber-800 hover:bg-amber-100/70 font-semibold shrink-0"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => adjustQty('prod', setProducedQtyMap, m.id, -1)}
+                              className="w-7 h-7 text-amber-800 hover:bg-amber-100/70 font-semibold shrink-0 select-none touch-manipulation"
                             >
                               −
                             </button>
@@ -1617,8 +1630,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                             />
                             <button
                               type="button"
-                              onClick={() => adjustQty(setProducedQtyMap, m.id, 1)}
-                              className="w-7 h-7 text-amber-900 hover:bg-amber-100/70 font-semibold shrink-0"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => adjustQty('prod', setProducedQtyMap, m.id, 1)}
+                              className="w-7 h-7 text-amber-900 hover:bg-amber-100/70 font-semibold shrink-0 select-none touch-manipulation"
                             >
                               +
                             </button>
@@ -1631,8 +1645,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                           <div className="inline-flex items-center justify-between border border-emerald-200 bg-emerald-50/35 rounded-lg overflow-hidden">
                             <button
                               type="button"
-                              onClick={() => adjustQty(setSoldQtyMap, m.id, -1)}
-                              className="w-7 h-7 text-emerald-800 hover:bg-emerald-100/70 font-semibold shrink-0"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => adjustQty('sold', setSoldQtyMap, m.id, -1)}
+                              className="w-7 h-7 text-emerald-800 hover:bg-emerald-100/70 font-semibold shrink-0 select-none touch-manipulation"
                             >
                               −
                             </button>
@@ -1651,8 +1666,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                             />
                             <button
                               type="button"
-                              onClick={() => adjustQty(setSoldQtyMap, m.id, 1)}
-                              className="w-7 h-7 text-emerald-900 hover:bg-emerald-100/70 font-semibold shrink-0"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => adjustQty('sold', setSoldQtyMap, m.id, 1)}
+                              className="w-7 h-7 text-emerald-900 hover:bg-emerald-100/70 font-semibold shrink-0 select-none touch-manipulation"
                             >
                               +
                             </button>
@@ -1665,8 +1681,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                           <div className="inline-flex items-center justify-between border border-rose-200/80 bg-rose-50/30 rounded-lg overflow-hidden">
                             <button
                               type="button"
-                              onClick={() => adjustQty(setWasteQtyMap, m.id, -1)}
-                              className="w-7 h-7 text-rose-700 hover:bg-rose-100/70 font-semibold shrink-0"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => adjustQty('waste', setWasteQtyMap, m.id, -1)}
+                              className="w-7 h-7 text-rose-700 hover:bg-rose-100/70 font-semibold shrink-0 select-none touch-manipulation"
                             >
                               −
                             </button>
@@ -1685,8 +1702,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                             />
                             <button
                               type="button"
-                              onClick={() => adjustQty(setWasteQtyMap, m.id, 1)}
-                              className="w-7 h-7 text-rose-700 hover:bg-rose-100/70 font-semibold shrink-0"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => adjustQty('waste', setWasteQtyMap, m.id, 1)}
+                              className="w-7 h-7 text-rose-700 hover:bg-rose-100/70 font-semibold shrink-0 select-none touch-manipulation"
                             >
                               +
                             </button>
