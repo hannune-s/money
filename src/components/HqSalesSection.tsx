@@ -38,6 +38,7 @@ export interface HqDailySaleAddLog {
   id: string;
   time: string; // HH:mm
   items: HqDailySaleAddLogItem[];
+  discountAmount?: number; // 해당 건 추가할인 금액 (원)
   memo?: string;
 }
 
@@ -45,6 +46,7 @@ export interface HqDailySaleLog {
   id: string;
   date: string; // YYYY-MM-DD
   items: HqDailySaleEntry[];
+  discountAmount?: number; // 당일 총 추가할인 금액 (원)
   addLogs?: HqDailySaleAddLog[]; // 당일 누적 추가 이력 (건별 취소용)
   memo?: string;
   createdAt: string;
@@ -139,6 +141,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   const [soldQtyMap, setSoldQtyMap] = useState<Record<string, string>>({});
   const [wasteQtyMap, setWasteQtyMap] = useState<Record<string, string>>({});
   const [unitPriceMap, setUnitPriceMap] = useState<Record<string, string>>({});
+  const [discountInput, setDiscountInput] = useState('');
   const [saleMemo, setSaleMemo] = useState('');
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [saleNotice, setSaleNotice] = useState<string | null>(null);
@@ -377,6 +380,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     setSoldQtyMap({});
     setWasteQtyMap({});
     setUnitPriceMap({});
+    setDiscountInput('');
     setSaleMemo('');
   };
 
@@ -428,7 +432,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     let producedPacks = 0;
     let soldPacks = 0;
     let wastePacks = 0;
-    let revenue = 0;
+    let grossRevenue = 0;
     let wasteLoss = 0;
     menus.forEach((m) => {
       const psq = parseInt(prevStockQtyMap[m.id] || '0', 10) || 0;
@@ -440,15 +444,38 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
       producedPacks += pq;
       soldPacks += sq;
       wastePacks += wq;
-      revenue += sq * appliedPrice;
+      grossRevenue += sq * appliedPrice;
       wasteLoss += wq * m.price;
     });
-    return { prevStockPacks, producedPacks, soldPacks, wastePacks, revenue, wasteLoss };
-  }, [menus, prevStockQtyMap, producedQtyMap, soldQtyMap, wasteQtyMap, unitPriceMap]);
+    const discountAmount = parseNumber(discountInput);
+    const revenue = Math.max(0, grossRevenue - discountAmount);
+    return {
+      prevStockPacks,
+      producedPacks,
+      soldPacks,
+      wastePacks,
+      grossRevenue,
+      discountAmount,
+      revenue,
+      wasteLoss,
+    };
+  }, [menus, prevStockQtyMap, producedQtyMap, soldQtyMap, wasteQtyMap, unitPriceMap, discountInput]);
+
+  const handleAddQuickDiscount = (delta: number) => {
+    const now = Date.now();
+    const lockKey = `discount:${delta}`;
+    if (now - (lastStepClickRef.current[lockKey] || 0) < 120) return;
+    lastStepClickRef.current[lockKey] = now;
+    const current = parseNumber(discountInput);
+    const next = Math.max(0, current + delta);
+    setDiscountInput(next > 0 ? formatNumber(next) : '');
+  };
 
   const handleSaveSaleLog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingSaleRef.current || saving) return;
+
+    const discountNum = parseNumber(discountInput);
 
     const items: HqDailySaleEntry[] = menus
       .map((m) => {
@@ -474,8 +501,8 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
           it.wasteQty > 0
       );
 
-    if (items.length === 0) {
-      alert('전재고, 생산, 판매, 또는 폐기 수량을 1개 이상 입력해주세요.');
+    if (items.length === 0 && discountNum === 0) {
+      alert('전재고, 생산, 판매, 폐기 수량 또는 추가할인을 입력해주세요.');
       return;
     }
 
@@ -491,6 +518,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 ...log,
                 date: saleDate,
                 items,
+                discountAmount: discountNum > 0 ? discountNum : undefined,
                 addLogs: [], // 직접 합계 수정 시 개별 추가 로그 초기화로 정합성 유지
                 memo: saleMemo.trim(),
               }
@@ -514,6 +542,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
             ...(it.soldQty ? { soldQty: it.soldQty } : {}),
             ...(it.wasteQty ? { wasteQty: it.wasteQty } : {}),
           })),
+          ...(discountNum > 0 ? { discountAmount: discountNum } : {}),
           ...(saleMemo.trim() ? { memo: saleMemo.trim() } : {}),
         };
 
@@ -567,9 +596,12 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 : `${prevMemo} / ${trimmedMemo}`
               : trimmedMemo || prevMemo;
 
+          const nextDiscountTotal = (Number(existingForDate.discountAmount) || 0) + discountNum;
+
           const mergedLog: HqDailySaleLog = {
             ...existingForDate,
             items: mergedItems,
+            discountAmount: nextDiscountTotal > 0 ? nextDiscountTotal : undefined,
             addLogs: [addLogEntry, ...(existingForDate.addLogs || [])],
             memo: nextMemo,
           };
@@ -580,6 +612,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
             id: `sale-${Date.now()}`,
             date: saleDate,
             items,
+            ...(discountNum > 0 ? { discountAmount: discountNum } : {}),
             addLogs: [addLogEntry],
             memo: saleMemo.trim(),
             createdAt: new Date().toISOString(),
@@ -627,14 +660,25 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
             it.wasteQty > 0
         );
 
+      const nextDiscount = Math.max(
+        0,
+        (Number(targetDayLog.discountAmount) || 0) - (Number(targetAdd.discountAmount) || 0)
+      );
       const remainingAddLogs = targetDayLog.addLogs.filter((a) => a.id !== addLogId);
 
       let nextLogs: HqDailySaleLog[];
-      if (updatedItems.length === 0) {
+      if (updatedItems.length === 0 && nextDiscount === 0) {
         nextLogs = dailyLogs.filter((l) => l.id !== logId);
       } else {
         nextLogs = dailyLogs.map((l) =>
-          l.id === logId ? { ...l, items: updatedItems, addLogs: remainingAddLogs } : l
+          l.id === logId
+            ? {
+                ...l,
+                items: updatedItems,
+                discountAmount: nextDiscount > 0 ? nextDiscount : undefined,
+                addLogs: remainingAddLogs,
+              }
+            : l
         );
       }
 
@@ -646,16 +690,18 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
   };
 
   const formatAddLogSummary = (addLog: HqDailySaleAddLog) => {
-    return addLog.items
-      .map((it) => {
-        const parts: string[] = [];
-        if (it.prevStockQty) parts.push(`전재고 ${it.prevStockQty}`);
-        if (it.producedQty) parts.push(`생산 ${it.producedQty}`);
-        if (it.soldQty) parts.push(`판매 ${it.soldQty}`);
-        if (it.wasteQty) parts.push(`폐기 ${it.wasteQty}`);
-        return `${it.menuName} ${parts.join(' ')}`;
-      })
-      .join(' · ');
+    const itemParts = addLog.items.map((it) => {
+      const parts: string[] = [];
+      if (it.prevStockQty) parts.push(`전재고 ${it.prevStockQty}`);
+      if (it.producedQty) parts.push(`생산 ${it.producedQty}`);
+      if (it.soldQty) parts.push(`판매 ${it.soldQty}`);
+      if (it.wasteQty) parts.push(`폐기 ${it.wasteQty}`);
+      return `${it.menuName} ${parts.join(' ')}`;
+    });
+    if ((addLog.discountAmount || 0) > 0) {
+      itemParts.push(`추가할인 -${formatNumber(addLog.discountAmount || 0)}원`);
+    }
+    return itemParts.join(' · ');
   };
 
   const handleEditSaleLog = (log: HqDailySaleLog) => {
@@ -681,6 +727,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
     setSoldQtyMap(nextSold);
     setWasteQtyMap(nextWaste);
     setUnitPriceMap(nextPrice);
+    setDiscountInput(
+      (log.discountAmount || 0) > 0 ? formatNumber(log.discountAmount || 0) : ''
+    );
     setSaleMemo(log.memo || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -942,10 +991,12 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
 
     let totalSoldPacks = 0;
     let totalWastePacks = 0;
-    let totalSalesRevenue = 0;
+    let totalGrossRevenue = 0;
+    let totalDiscountAmount = 0;
     let totalWasteLoss = 0;
 
     targetLogs.forEach((log) => {
+      totalDiscountAmount += Number(log.discountAmount) || 0;
       (log.items || []).forEach((it) => {
         const pq = Number(it.producedQty) || 0;
         const sq = Number(it.soldQty) || 0;
@@ -973,11 +1024,12 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
         totalProducedPacks += pq;
         totalSoldPacks += sq;
         totalWastePacks += wq;
-        totalSalesRevenue += sq * price;
+        totalGrossRevenue += sq * price;
         totalWasteLoss += wq * wastePrice;
       });
     });
 
+    const totalSalesRevenue = Math.max(0, totalGrossRevenue - totalDiscountAmount);
     const actualNetProfit = totalSalesRevenue - totalBrewCost;
     const actualProfitRate =
       totalSalesRevenue > 0 ? Math.round((actualNetProfit / totalSalesRevenue) * 100) : 0;
@@ -1000,6 +1052,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
       totalBrewCost,
       totalSoldPacks,
       totalWastePacks,
+      totalDiscountAmount,
       totalSalesRevenue,
       totalWasteLoss,
       actualNetProfit,
@@ -1248,6 +1301,11 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
             </div>
             <div className="mt-1 text-xs font-medium text-blue-800/80 tabular-nums">
               잔여 {formatNumber(overviewSummary.remainingPacks)}팩
+              {overviewSummary.totalDiscountAmount > 0 && (
+                <span className="text-rose-600 ml-1.5">
+                  · 추가할인 -{formatNumber(overviewSummary.totalDiscountAmount)}원
+                </span>
+              )}
             </div>
           </div>
 
@@ -1475,14 +1533,22 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                       매출{' '}
                       <strong className="text-emerald-700 font-extrabold">
                         {formatNumber(
-                          currentDateLog.items.reduce(
-                            (acc, it) => acc + (Number(it.soldQty) || 0) * (Number(it.unitPrice) || 0),
-                            0
+                          Math.max(
+                            0,
+                            currentDateLog.items.reduce(
+                              (acc, it) => acc + (Number(it.soldQty) || 0) * (Number(it.unitPrice) || 0),
+                              0
+                            ) - (Number(currentDateLog.discountAmount) || 0)
                           )
                         )}
                         원
                       </strong>
                     </span>
+                    {(Number(currentDateLog.discountAmount) || 0) > 0 && (
+                      <span className="text-rose-600 font-semibold">
+                        (추가할인 -{formatNumber(currentDateLog.discountAmount || 0)}원)
+                      </span>
+                    )}
                     <span className="text-gray-500">
                       · 판매{' '}
                       {currentDateLog.items.reduce((acc, it) => acc + (Number(it.soldQty) || 0), 0)}팩
@@ -1779,6 +1845,44 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 })}
               </div>
 
+              {/* 추가할인 1줄 */}
+              <div className="flex items-center justify-between gap-2 flex-wrap px-3.5 py-2.5 rounded-xl bg-rose-50/40 border border-rose-200/75">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-rose-700">추가할인</span>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleAddQuickDiscount(1000)}
+                    className="px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-rose-600 border border-rose-200 hover:bg-rose-50 transition-colors select-none touch-manipulation"
+                  >
+                    -1,000원
+                  </button>
+                  {saleFormPreview.discountAmount > 0 && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setDiscountInput('')}
+                      className="px-2 py-1 rounded-md text-[11px] font-semibold text-gray-500 hover:text-gray-800 select-none"
+                    >
+                      초기화
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 ml-auto">
+                  <span className="text-xs font-bold text-rose-500">-</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={discountInput}
+                    onChange={(e) => setDiscountInput(formatAmountInput(e.target.value))}
+                    placeholder="0"
+                    aria-label="추가할인 금액"
+                    className="w-24 h-8 px-2.5 bg-white border border-rose-200 rounded-lg text-sm font-bold text-right tabular-nums text-rose-600 focus:border-rose-500 outline-none"
+                  />
+                  <span className="text-xs text-gray-500">원</span>
+                </div>
+              </div>
+
               {/* 합계 + 저장 */}
               <div className="flex items-center justify-between gap-2 text-xs sm:text-sm tabular-nums pt-1 flex-wrap">
                 <div className="flex items-center gap-3 flex-wrap">
@@ -1801,6 +1905,11 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                       {formatNumber(saleFormPreview.revenue)}원
                     </strong>
                   </span>
+                  {saleFormPreview.discountAmount > 0 && (
+                    <span className="text-rose-600 font-semibold">
+                      추가할인 -{formatNumber(saleFormPreview.discountAmount)}원
+                    </span>
+                  )}
                   {saleFormPreview.wastePacks > 0 && (
                     <span className="text-rose-600 font-semibold">
                       폐기 {formatNumber(saleFormPreview.wastePacks)}팩 (
@@ -1823,7 +1932,8 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                     saleFormPreview.prevStockPacks === 0 &&
                     saleFormPreview.producedPacks === 0 &&
                     saleFormPreview.soldPacks === 0 &&
-                    saleFormPreview.wastePacks === 0)
+                    saleFormPreview.wastePacks === 0 &&
+                    saleFormPreview.discountAmount === 0)
                 }
                 className={`w-full py-3 disabled:bg-gray-300 text-white font-semibold rounded-xl text-sm transition-colors ${
                   editingLogId
@@ -1921,10 +2031,12 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                       (acc, it) => acc + (Number(it.producedQty) || 0),
                       0
                     );
-                    const logRevenue = log.items.reduce(
+                    const logDiscount = Number(log.discountAmount) || 0;
+                    const logGrossRevenue = log.items.reduce(
                       (acc, it) => acc + (Number(it.soldQty) || 0) * (Number(it.unitPrice) || 0),
                       0
                     );
+                    const logRevenue = Math.max(0, logGrossRevenue - logDiscount);
                     const logWaste = log.items.reduce(
                       (acc, it) => acc + (Number(it.wasteQty) || 0),
                       0
@@ -1947,6 +2059,11 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                             {logRevenue > 0 && (
                               <span className="text-xs font-bold text-emerald-700">
                                 {formatNumber(logRevenue)}원
+                              </span>
+                            )}
+                            {logDiscount > 0 && (
+                              <span className="text-xs font-semibold text-rose-500">
+                                추가할인 -{formatNumber(logDiscount)}원
                               </span>
                             )}
                             {logWaste > 0 && (
