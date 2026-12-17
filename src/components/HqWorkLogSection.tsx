@@ -280,17 +280,41 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
     setCalendarMonth(`${nextY}-${nextM}`);
   };
 
-  // 본점판매관리 일별 판매 데이터를 날짜별(육수 / 고기) & 요일별로 집계
+  // 본점판매관리 일별 판매 데이터를 날짜별(육수 / 고기 / 일매출) & 요일별로 집계
   const salesCalendarData = useMemo(() => {
-    const byDate: Record<string, { yuksu: number; gogi: number; other: number; total: number }> = {};
+    const byDate: Record<
+      string,
+      {
+        yuksu: number;
+        gogi: number;
+        other: number;
+        total: number;
+        grossRevenue: number;
+        discount: number;
+        revenue: number;
+      }
+    > = {};
 
     salesLogs.forEach((log) => {
       if (!log.date) return;
+      let logSold = 0;
+      let logGross = 0;
       (log.items || []).forEach((it) => {
         const sq = Number(it.soldQty) || 0;
         if (sq <= 0) return;
+        const price = Number(it.unitPrice) || 0;
+        logSold += sq;
+        logGross += sq * price;
         if (!byDate[log.date]) {
-          byDate[log.date] = { yuksu: 0, gogi: 0, other: 0, total: 0 };
+          byDate[log.date] = {
+            yuksu: 0,
+            gogi: 0,
+            other: 0,
+            total: 0,
+            grossRevenue: 0,
+            discount: 0,
+            revenue: 0,
+          };
         }
         const name = it.menuName || '';
         if (name.includes('육수')) {
@@ -302,6 +326,15 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
         }
         byDate[log.date].total += sq;
       });
+
+      if (logSold > 0 && byDate[log.date]) {
+        byDate[log.date].grossRevenue += logGross;
+        byDate[log.date].discount += Number(log.discountAmount) || 0;
+      }
+    });
+
+    Object.values(byDate).forEach((entry) => {
+      entry.revenue = Math.max(0, entry.grossRevenue - entry.discount);
     });
 
     const [y, m] = calendarMonth.split('-').map(Number);
@@ -314,7 +347,15 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
       day: number;
       dateStr: string;
       dow: number;
-      sales: { yuksu: number; gogi: number; other: number; total: number } | null;
+      sales: {
+        yuksu: number;
+        gogi: number;
+        other: number;
+        total: number;
+        grossRevenue: number;
+        discount: number;
+        revenue: number;
+      } | null;
     })[] = [];
 
     for (let i = 0; i < firstDow; i++) cells.push(null);
@@ -323,6 +364,7 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
     let totalYuksu = 0;
     let totalGogi = 0;
     let totalSold = 0;
+    let totalRevenue = 0;
     const byDow = [0, 0, 0, 0, 0, 0, 0];
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -334,6 +376,7 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
         totalYuksu += sales.yuksu;
         totalGogi += sales.gogi;
         totalSold += sales.total;
+        totalRevenue += sales.revenue;
         byDow[dow] += sales.total;
       }
       cells.push({ day: d, dateStr, dow, sales });
@@ -350,6 +393,7 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
       totalYuksu,
       totalGogi,
       totalSold,
+      totalRevenue,
       byDow,
       maxDowCount,
     };
@@ -773,7 +817,7 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="flex items-center gap-2 text-xs tabular-nums">
+            <div className="flex items-center gap-2 text-xs tabular-nums flex-wrap">
               <span className="text-gray-400">판매일 {salesCalendarData.activeDays}일</span>
               <span className="text-gray-200">·</span>
               <span className="font-bold text-amber-800">
@@ -781,6 +825,10 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
               </span>
               <span className="font-bold text-rose-700">
                 고기 {salesCalendarData.totalGogi}
+              </span>
+              <span className="text-gray-200">·</span>
+              <span className="font-extrabold text-emerald-700">
+                총 {formatNumber(salesCalendarData.totalRevenue)}원
               </span>
             </div>
             <button
@@ -817,7 +865,7 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
             <div className="grid grid-cols-7 gap-1">
               {salesCalendarData.cells.map((cell, idx) => {
                 if (!cell) {
-                  return <div key={`blank-${idx}`} className="min-h-[48px] sm:min-h-[54px]" />;
+                  return <div key={`blank-${idx}`} className="min-h-[60px] sm:min-h-[70px]" />;
                 }
                 const hasSales = Boolean(cell.sales && cell.sales.total > 0);
                 const isToday = cell.dateStr === getKstDate();
@@ -828,7 +876,7 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
                     key={cell.dateStr}
                     type="button"
                     onClick={() => setLogDate(cell.dateStr)}
-                    className={`min-h-[48px] sm:min-h-[54px] p-1 sm:p-1.5 rounded-lg border text-left flex flex-col justify-between transition-colors ${
+                    className={`min-h-[60px] sm:min-h-[70px] p-1 sm:p-1.5 rounded-lg border text-left flex flex-col justify-between transition-colors ${
                       hasSales
                         ? 'bg-emerald-50/55 border-emerald-200/80 hover:bg-emerald-50'
                         : 'bg-white border-gray-100 hover:bg-gray-50'
@@ -868,6 +916,12 @@ export default function HqWorkLogSection({ onCountChange }: HqWorkLogSectionProp
                         {cell.sales.other > 0 && (
                           <div className="text-[10px] font-semibold text-gray-600 whitespace-nowrap">
                             기타 {cell.sales.other}
+                          </div>
+                        )}
+                        {cell.sales.revenue > 0 && (
+                          <div className="pt-0.5 mt-0.5 border-t border-emerald-200/60 text-[9.5px] sm:text-[11px] font-extrabold text-emerald-800 tracking-tight sm:tracking-normal whitespace-nowrap">
+                            {formatNumber(cell.sales.revenue)}
+                            <span className="hidden sm:inline">원</span>
                           </div>
                         )}
                       </div>
