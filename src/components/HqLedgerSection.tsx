@@ -206,7 +206,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
   };
 
   const resolveEntryCategory = (item: LedgerEntry) => {
-    if (item.category && item.category !== '기타지출') {
+    if (item.category) {
       return item.category;
     }
     return autoClassifyLedgerCategory(item.description, item.scope, ledgerCustomRules);
@@ -303,7 +303,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
     setLgCostType(item.costType);
     setLgDescription(item.description);
     setLgAmount(formatNumber(item.amount));
-    setLgManualCategory(item.category === '기타지출' ? '' : item.category);
+    setLgManualCategory(item.category || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
