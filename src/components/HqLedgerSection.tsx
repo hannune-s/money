@@ -416,6 +416,8 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
     let storeFixed = 0;
     let storeVariable = 0;
     let purchaseTotal = 0;
+    let purchase1Total = 0;
+    let purchase2Total = 0;
     let storeIncomeTotal = 0;
     let sideIncomeTotal = 0;
     const storeSalesItems: LedgerEntry[] = [];
@@ -437,6 +439,8 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
         storeTotal += amt;
         if (isPurchase) {
           purchaseTotal += amt;
+          if (cat === '매입2') purchase2Total += amt;
+          else purchase1Total += amt;
         }
         if (item.costType === 'fixed') storeFixed += amt;
         else storeVariable += amt;
@@ -453,7 +457,8 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
       storeFixed,
       storeVariable,
       purchaseTotal,
-      storeIncomeTotal,
+      purchase1Total,
+      purchase2Total,      storeIncomeTotal,
       storeSalesItems: storeSalesItems.sort((a, b) => b.date.localeCompare(a.date)),
       sideIncomeTotal,
       sideIncomeItems: sideIncomeItems.sort((a, b) => b.date.localeCompare(a.date)),
@@ -1371,6 +1376,39 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                 <div className="text-xl sm:text-2xl font-bold text-rose-600 tabular-nums tracking-tight whitespace-nowrap">
                   {formatNumber(summary.totalExpenseWithoutPurchase)}
                   <span className="text-sm font-semibold text-rose-500 ml-1">원</span>
+                </div>
+              </div>
+            </div>
+
+            {/* 물품 매입대금: 매입1 / 매입2 합계 */}
+            <div className="bg-blue-50/50 border border-blue-200 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-bold text-blue-800 whitespace-nowrap">
+                  물품 매입대금 합계
+                </span>
+                <div className="text-xl sm:text-2xl font-bold text-blue-700 tabular-nums tracking-tight whitespace-nowrap">
+                  {formatNumber(summary.purchaseTotal)}
+                  <span className="text-sm font-semibold text-blue-500 ml-1">원</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="bg-white border border-blue-100 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
+                    매입1
+                  </span>
+                  <span className="text-sm font-bold text-gray-900 tabular-nums whitespace-nowrap">
+                    {formatNumber(summary.purchase1Total)}원
+                  </span>
+                </div>
+                <div className="bg-white border border-violet-100 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-700 whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />
+                    매입2
+                  </span>
+                  <span className="text-sm font-bold text-gray-900 tabular-nums whitespace-nowrap">
+                    {formatNumber(summary.purchase2Total)}원
+                  </span>
                 </div>
               </div>
             </div>
