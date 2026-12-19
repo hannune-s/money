@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
+import { WeekdayTag, getWeekdayLabel } from '@/lib/weekday';
 
 export const HQ_SALES_STORAGE_DATE = '1970-01-12';
 
@@ -1495,7 +1496,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-5">
                   <label className="block text-xs font-medium text-gray-500 mb-1.5">
-                    날짜
+                    날짜 <WeekdayTag date={saleDate} />
                   </label>
                   <input
                     type="date"
@@ -1527,7 +1528,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                 <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50/45 border border-emerald-200/75 flex items-center justify-between gap-2 flex-wrap tabular-nums">
                   <div className="flex items-center gap-2 flex-wrap text-xs">
                     <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold">
-                      {saleDate.slice(5).replace('-', '/')} 당일 누적
+                      {saleDate.slice(5).replace('-', '/')}({getWeekdayLabel(saleDate)}) 당일 누적
                     </span>
                     <span className="font-bold text-emerald-950">
                       매출{' '}
@@ -2045,7 +2046,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                       <div key={log.id} className="py-3 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 tabular-nums flex-wrap">
-                            <span className="text-xs font-bold text-gray-900">{log.date}</span>
+                            <span className="text-xs font-bold text-gray-900">
+                              {log.date} <WeekdayTag date={log.date} />
+                            </span>
                             {logPrevStock > 0 && (
                               <span className="text-xs font-bold text-sky-700">
                                 전재고 {logPrevStock}
@@ -2236,7 +2239,7 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-gray-500 mb-1.5">
-                    날짜
+                    날짜 <WeekdayTag date={brewDate} />
                   </label>
                   <input
                     type="date"
@@ -2503,7 +2506,9 @@ export default function HqSalesSection({ onCountChange }: HqSalesSectionProps) {
                             >
                               {isMeat ? '고기' : '사골'}
                             </span>
-                            <span className="text-xs font-bold text-gray-900">{batch.date}</span>
+                            <span className="text-xs font-bold text-gray-900">
+                              {batch.date} <WeekdayTag date={batch.date} />
+                            </span>
                             <span className="text-xs text-gray-500">{batch.boneWeightKg}kg</span>
                             <span className="text-xs font-bold text-gray-900">
                               원가 {formatNumber(batch.totalCost)}원

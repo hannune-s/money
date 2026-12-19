@@ -8,11 +8,48 @@ import {
   LedgerScope,
   LedgerCostType,
   LEDGER_CATEGORIES,
-  getLedgerCategoryMeta,
+  getLedgerCategoryMeta as baseGetLedgerCategoryMeta,
   autoClassifyLedgerCategory,
 } from '@/lib/ledger';
+import type { LedgerCategoryMeta } from '@/lib/ledger';
+import { WeekdayTag } from '@/lib/weekday';
 
 type HqLedgerScope = 'store' | 'income' | 'side_income';
+type HqLedgerFilter = 'all' | HqLedgerScope | 'purchase';
+
+// 본점 장부 전용: 매입을 매입1 / 매입2 두 항목으로 분리 (기존 '매입·물품대금'은 매입1로 표시)
+const HQ_PURCHASE_CATEGORIES: LedgerCategoryMeta[] = [
+  {
+    name: '매입1',
+    icon: '',
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+    barClass: 'bg-blue-600',
+    keywords: [],
+  },
+  {
+    name: '매입2',
+    icon: '',
+    badgeClass: 'bg-violet-50 text-violet-700 border-violet-200',
+    barClass: 'bg-violet-500',
+    keywords: [],
+  },
+];
+
+const HQ_CATEGORIES: LedgerCategoryMeta[] = [
+  ...HQ_PURCHASE_CATEGORIES,
+  ...LEDGER_CATEGORIES.filter((c) => c.name !== '매입·물품대금'),
+];
+
+const normalizeHqCategory = (cat: string) => (cat === '매입·물품대금' ? '매입1' : cat);
+
+const isPurchaseCategory = (cat: string) =>
+  cat === '매입1' || cat === '매입2' || cat === '매입·물품대금';
+
+const getLedgerCategoryMeta = (catName: string): LedgerCategoryMeta => {
+  const normalized = normalizeHqCategory(catName);
+  const found = HQ_PURCHASE_CATEGORIES.find((c) => c.name === normalized);
+  return found || baseGetLedgerCategoryMeta(normalized);
+};
 
 interface HqLedgerSectionProps {
   onEntryCountChange?: (count: number) => void;
@@ -42,7 +79,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
   const [editingLgId, setEditingLgId] = useState<string | null>(null);
 
   // [좌측] 최근 입력 내역 필터/검색/페이지 상태
-  const [lgFilterScope, setLgFilterScope] = useState<'all' | HqLedgerScope>('all');
+  const [lgFilterScope, setLgFilterScope] = useState<HqLedgerFilter>('all');
   const [lgFilterDate, setLgFilterDate] = useState('');
   const [lgSearch, setLgSearch] = useState('');
   const [lgCurrentPage, setLgCurrentPage] = useState(1);
@@ -207,15 +244,19 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
 
   const resolveEntryCategory = (item: LedgerEntry) => {
     if (item.category) {
-      return item.category;
+      return normalizeHqCategory(item.category);
     }
-    return autoClassifyLedgerCategory(item.description, item.scope, ledgerCustomRules);
+    return normalizeHqCategory(
+      autoClassifyLedgerCategory(item.description, item.scope, ledgerCustomRules)
+    );
   };
 
   // 적요 입력 시 실시간 자동 분류 미리보기
   const previewClassifiedCategory = lgManualCategory.trim()
     ? lgManualCategory.trim()
-    : autoClassifyLedgerCategory(lgDescription, lgScope as LedgerScope, ledgerCustomRules);
+    : normalizeHqCategory(
+        autoClassifyLedgerCategory(lgDescription, lgScope as LedgerScope, ledgerCustomRules)
+      );
 
   const isSubmittingRef = useRef(false);
   const descInputRef = useRef<HTMLInputElement>(null);
@@ -239,10 +280,12 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
     try {
       const finalCategory = lgManualCategory.trim()
         ? lgManualCategory.trim()
-        : autoClassifyLedgerCategory(
-            lgDescription.trim(),
-            lgScope as LedgerScope,
-            ledgerCustomRules
+        : normalizeHqCategory(
+            autoClassifyLedgerCategory(
+              lgDescription.trim(),
+              lgScope as LedgerScope,
+              ledgerCustomRules
+            )
           );
 
       let updatedRules = { ...ledgerCustomRules };
@@ -303,7 +346,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
     setLgCostType(item.costType);
     setLgDescription(item.description);
     setLgAmount(formatNumber(item.amount));
-    setLgManualCategory(item.category || '');
+    setLgManualCategory(normalizeHqCategory(item.category || ''));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -318,7 +361,10 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
   // [좌측] 최근 입력 내역 필터링
   const filteredLedgerList = useMemo(() => {
     return ledgerList.filter((item) => {
-      if (lgFilterScope !== 'all' && item.scope !== lgFilterScope) return false;
+      if (lgFilterScope === 'purchase') {
+        if (item.scope !== 'store') return false;
+        if (!isPurchaseCategory(resolveEntryCategory(item))) return false;
+      } else if (lgFilterScope !== 'all' && item.scope !== lgFilterScope) return false;
       if (lgFilterDate && item.date !== lgFilterDate) return false;
       if (!lgSearch.trim()) return true;
       const q = lgSearch.trim().toLowerCase();
@@ -378,7 +424,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
     monthFilteredEntries.forEach((item) => {
       const amt = Number(item.amount) || 0;
       const cat = resolveEntryCategory(item);
-      const isPurchase = cat === '매입·물품대금';
+      const isPurchase = isPurchaseCategory(cat);
 
       if (item.scope === 'income') {
         storeIncomeTotal += amt;
@@ -483,7 +529,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
   const currentViewTotalWithoutPurchase = useMemo(
     () =>
       categoryGroups
-        .filter((g) => g.category !== '매입·물품대금')
+        .filter((g) => !isPurchaseCategory(g.category))
         .reduce((acc, g) => acc + g.total, 0),
     [categoryGroups]
   );
@@ -634,7 +680,9 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
               {/* 2열: 날짜 / 금액 / 적요 */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-4">
-                  <label className="block text-xs font-medium text-gray-600 mb-1">날짜</label>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                    날짜 <WeekdayTag date={lgDate} />
+                  </label>
                   <input
                     type="date"
                     value={lgDate}
@@ -717,7 +765,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                     className="w-full sm:w-auto text-sm sm:text-xs font-medium bg-white border border-gray-300 rounded-lg px-2.5 py-2 sm:py-1.5 text-gray-700 outline-none"
                   >
                     <option value="">적요로 자동 분류 (추천)</option>
-                    {LEDGER_CATEGORIES.map((cat) => (
+                    {HQ_CATEGORIES.map((cat) => (
                       <option key={cat.name} value={cat.name}>
                         {cat.name} (직접 선택)
                       </option>
@@ -768,6 +816,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                 {[
                   { key: 'all', label: '전체' },
                   { key: 'store', label: '매장' },
+                  { key: 'purchase', label: '매입' },
                   { key: 'income', label: '매장매출' },
                   { key: 'side_income', label: '부수입' },
                 ].map((tab) => (
@@ -775,7 +824,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                     key={tab.key}
                     type="button"
                     onClick={() => {
-                      setLgFilterScope(tab.key as 'all' | HqLedgerScope);
+                      setLgFilterScope(tab.key as HqLedgerFilter);
                       setLgCurrentPage(1);
                     }}
                     className={`px-2.5 py-1.5 rounded-lg text-xs transition whitespace-nowrap ${
@@ -917,7 +966,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                                   className="font-bold text-slate-700 hover:text-indigo-600 flex items-center gap-1.5 transition-colors"
                                   title="클릭하면 이 날짜 내역만 모아봅니다"
                                 >
-                                  <span>📅 {item.date}</span>
+                                  <span>📅 {item.date} <WeekdayTag date={item.date} /></span>
                                   <span className="text-[10px] font-medium text-slate-400">
                                     ({dayItems.length}건 ·{' '}
                                     {lgFilterDate === item.date
@@ -964,6 +1013,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                                   title="이 날짜만 모아보기"
                                 >
                                   {item.date.slice(5)}
+                                  <WeekdayTag date={item.date} className="ml-0.5" />
                                 </button>
                                 <span
                                   className={`text-[10px] sm:text-[11px] font-medium px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap ${
@@ -1270,7 +1320,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <span className="tabular-nums text-gray-400 text-[11px] shrink-0 whitespace-nowrap">
-                          {item.date}
+                          {item.date} <WeekdayTag date={item.date} />
                         </span>
                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0 whitespace-nowrap">
                           매장매출
@@ -1667,7 +1717,7 @@ export default function HqLedgerSection({ onEntryCountChange }: HqLedgerSectionP
                             >
                               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                                 <span className="tabular-nums text-gray-400 text-[11px] sm:text-xs shrink-0 whitespace-nowrap">
-                                  {item.date}
+                                  {item.date} <WeekdayTag date={item.date} />
                                 </span>
                                 <span className="text-[10px] sm:text-[11px] font-medium px-1.5 py-0.5 rounded-md border bg-blue-50 text-blue-700 border-blue-200 shrink-0 whitespace-nowrap">
                                   매장
